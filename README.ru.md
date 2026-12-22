@@ -1,6 +1,6 @@
 # EchiZAP 2.2.0
 
-[English](README.md) · [Windows](https://github.com/kilerx4/EchiZAP/releases/download/v2.2.0/EchiZAP.exe) · [macOS](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.2.0) · [Проверки](TESTS.md) · Владелец **avgrain**
+[Что нового](CHANGELOG.md) · [English](README.md) · [Windows](https://github.com/kilerx4/EchiZAP/releases/download/v2.2.0/EchiZAP.exe) · [macOS](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.2.0) · [Проверки](TESTS.md) · Владелец **avgrain**
 
 ## Если что-то не работает
 

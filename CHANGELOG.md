@@ -1,0 +1,29 @@
+# EchiZAP · История обновлений / Release notes
+
+**avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
+
+## 2.2.0 · Windows
+
+[Что нового / Full notes](releases/v2.2.0.md) · [Download](https://github.com/kilerx4/EchiZAP/releases/tag/v2.2.0)
+
+- Журнал за сутки и ZIP на рабочем столе одной кнопкой.
+- Резерв Telegram из @ProxyMTProto с проверкой ответов и удалением нерабочих адресов.
+- Меньше повторных проверок нестабильных маршрутов при хорошем основном соединении.
+
+One-click diagnostic ZIP, opt-in Telegram fallback with verified replies and automatic cleanup, and fewer retries on failing routes.
+
+## 2.2.0 · macOS Preview
+
+[Что нового / Full notes](releases/mac-v2.2.0.md) · [Download](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.2.0)
+
+Первая сборка для Apple Silicon и Intel. Локальный прокси Telegram, десять профилей HTTPS и экспорт логов. Голосовой UDP Discord идёт напрямую.
+
+First Apple Silicon and Intel builds. Telegram relay, ten HTTPS profiles and log export. Discord voice UDP stays direct.
+
+## 2.1.0 · Windows
+
+[Release](https://github.com/kilerx4/EchiZAP/releases/tag/v2.1.0)
+
+Настройки, запуск при входе в Windows и интерфейс на русском и английском языках.
+
+Settings, Windows sign-in startup and a bilingual desktop interface.

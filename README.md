@@ -1,6 +1,6 @@
 # EchiZAP
 
-**[English guide](#windows) · [Русская инструкция](README.ru.md) · [Test results](TESTS.md)**
+**[What’s new](CHANGELOG.md) · [English guide](#windows) · [Русская инструкция](README.ru.md) · [Test results](TESTS.md)**
 
 Maintained by **avgrain** · English and Russian UI
 

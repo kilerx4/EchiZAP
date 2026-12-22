@@ -1,0 +1,52 @@
+name: Sync release descriptions
+on:
+  push:
+    branches: [main]
+    paths: ["releases/*.md", ".github/workflows/release-notes.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Update descriptions and retain verified asset checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tag in v2.2.0 mac-v2.2.0; do
+            file="releases/$tag.md"
+            test -s "$file"
+            if ! gh api "repos/$GH_REPO/releases/tags/$tag" > release.json 2> error.txt; then
+              if grep -q 'HTTP 404' error.txt; then
+                echo "Waiting for $tag to be published"
+                continue
+              fi
+              exit 1
+            fi
+            jq -e --arg tag "$tag" '
+              .tag_name == $tag and (.draft == false) and
+              ([.assets[].name]|sort) == (if $tag == "v2.2.0" then ["EchiZAP.exe"] else ["EchiZAP-osx-arm64.dmg","EchiZAP-osx-x64.dmg"] end) and
+              all(.assets[]; .state == "uploaded" and (.digest | test("^sha256:[0-9a-f]{64}$")))
+            ' release.json
+            id=$(jq -er '.id | numbers' release.json)
+            cp "$file" notes.md
+            printf '\n## SHA-256\n\n' >> notes.md
+            jq -r '.assets | sort_by(.name)[] | "- **" + .name + "** — `" + (.digest | split(":")[1] | ascii_upcase) + "`"' release.json >> notes.md
+            jq -n --rawfile body notes.md '{body:$body}' > body.json
+            if jq -e --rawfile body notes.md '.body == $body' release.json >/dev/null; then continue; fi
+            gh api --method PATCH "repos/$GH_REPO/releases/$id" --input body.json > updated.json
+            jq -e --slurpfile prev release.json --rawfile body notes.md '
+              .body == $body and .tag_name == $prev[0].tag_name and
+              ([.assets[]|{id,digest}]|sort_by(.id)) == ([$prev[0].assets[]|{id,digest}]|sort_by(.id))
+            ' updated.json
