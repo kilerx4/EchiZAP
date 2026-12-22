@@ -52,7 +52,7 @@ jobs:
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'publish/EchiZAP.exe'
           $sha = (Get-FileHash $exe -Algorithm SHA256).Hash
-          $notes = "Windows x64 · RU / EN. Скачайте EchiZAP.exe и запустите от имени администратора. Оставьте исходное имя файла. SHA-256 $sha"
+          $notes = "Windows x64 · RU / EN. Download EchiZAP.exe and run as administrator. Keep the original filename. Unsigned build. Local diagnostics, one-click ZIP export, optional verified Telegram fallback and improved route checks. See README for the English and Russian guides. Скачайте EchiZAP.exe и запустите от имени администратора. Логи сохраняются на рабочий стол, резерв Telegram включается в настройках. Owner — avgrain. SHA-256 $sha"
           gh release create $env:RELEASE_TAG $exe --verify-tag --title "EchiZAP $env:RELEASE_TAG" --notes $notes
           if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
           $assets = @(gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name')

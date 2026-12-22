@@ -1,81 +1,70 @@
-# EchiZAP 2.1.0 • Windows x64
+# EchiZAP
 
-Локальные правила Zapret2 для Discord и YouTube, прокси MTProto для Telegram Desktop и окно со статусами. Сборка для Windows 10/11 x64 включает .NET 8 Desktop. Отдельная установка Python, .NET, Zapret или Happ не требуется. Запуск вручную, без регистрации службы и без автоматического изменения системного прокси.
+**[English guide](#windows) · [Русская инструкция](README.ru.md) · [Test results](TESTS.md)**
 
-[Download EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/latest/download/EchiZAP.exe) · [English guide](README.en.md) · [Проверки](TESTS.md)
+Maintained by **avgrain** · English and Russian UI
 
-## Первый запуск
+EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a connection method for each service. It runs locally. No VPN subscription is required. Public Telegram proxies are optional and off by default.
 
-1. Скачайте [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/latest/download/EchiZAP.exe) и запустите его. Сохраните имя файла, так как фильтр тестовых подключений использует имя процесса. Для драйвера WinDivert нужны права администратора. У программы нет коммерческой цифровой подписи. Используйте сборку из доверенного источника. Другой экземпляр winws2, включая старый отдельный ярлык Zapret2, нужно закрыть заранее.
-2. Оставьте для сервисов режим «Авто». Подождите первый замер. Фоновая проверка резерва продолжится в трее. Запустите Discord, откройте YouTube. Для уже открытых страниц и голосовых каналов иногда требуется переподключение.
-3. Для Telegram Desktop один раз нажмите «Подключить Telegram». В открывшемся клиенте проверьте, что адрес совпадает с показанным в EchiZAP, всегда 127.0.0.1, и подтвердите подключение. Если Telegram не открылся, проверьте, установлен ли Telegram Desktop и связан ли он со ссылками tg://. Программа передаёт локальную ссылку напрямую Telegram.exe. Для других сборок Telegram используется зарегистрированный обработчик tg://. Действие не требует отправки сообщений. Параметр --open-telegram при запуске нового экземпляра сразу открывает то же окно подтверждения.
-4. «Прокси готов» означает, что доступны проверяемые маршруты. «Подключён» появляется после входящих данных на локальных соединениях. Убедитесь, что в самом Telegram загружаются чаты и медиа. При проблеме проверьте, выбран ли этот прокси в настройках Telegram.
-5. Закрытие окна сворачивает программу в трей. Двойной щелчок открывает окно. Для полного выхода выберите в трее «Остановить и выйти».
+| Platform | Download | What it handles |
+| --- | --- | --- |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.2.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
+| macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.2.0) | Local HTTPS relay for launched apps and Telegram Desktop |
+| macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.2.0) | Same features as the Apple Silicon build |
 
-**Запуск при входе в Windows** можно включить в настройках по кнопке с шестерёнкой. По умолчанию он выключен. Для запуска с правами администратора создаётся задача текущего пользователя в Планировщике Windows. Копия программы хранится в Program Files. Запуск новой версии вручную обновляет эту копию. Снимите флажок и сохраните настройки перед удалением программы. Если автозапуск выключен, после перезагрузки снова запустите EchiZAP.
+## Windows
 
-В настройках также доступны сворачивание в трей при входе, отключение уведомлений, экономия трафика и проверка задержек Telegram. Экономный режим увеличивает интервалы фоновых проверок и может замедлить обнаружение сбоев.
+1. Download the single executable from [Releases](https://github.com/kilerx4/EchiZAP/releases). Keep the filename **EchiZAP.exe** because the rules match the test process by name. Check the SHA-256 digest in the release notes. The executable is unsigned.
+2. Close other winws2 instances first. Run EchiZAP as administrator for the WinDivert driver. The .NET runtime and engine are included. No system proxy changes are needed.
+3. Select **EN** at the top and leave each service on **Auto**. Wait for the first checks. Reopen an existing page or rejoin a voice channel if needed. Changing language keeps the current routes.
+4. Follow [Telegram setup](#telegram-desktop). The tray icon keeps the relay running when you close the window. Double-click to reopen or choose **Stop and exit** to quit.
+5. Use **Settings** for optional launch at Windows sign-in, tray startup, notifications, reduced background traffic and Telegram timing tests. Startup uses a scheduled task for the current Windows user with administrator privileges and a protected copy in Program Files. Starting a new release manually updates this copy.
 
- Пока программа закрыта, настроенный в Telegram адрес 127.0.0.1 не обслуживается. Чтобы вернуться к прежнему подключению, в Telegram Desktop откройте «Настройки» → «Продвинутые настройки» → «Тип соединения» и отключите локальный прокси или выберите прежний вариант. Название пункта зависит от версии клиента.
+### How to read the results
 
-## Язык и сеть
+**Rankings and history** shows the last 24 hours. The engine can test 32 HTTPS profiles per service and track nine Discord UDP profiles during actual calls. Checks use separate sockets. Unconfirmed probes stay out of scoring. Auto weighs recent latency, failures, variability and sample count. Manual HTTPS choices remain fixed.
 
-Кнопка EN или RU переключает язык без перезапуска сетевого модуля. Выбор сохраняется на компьютере. Подпись VPN строится по результатам GetBestInterface для двух обычных IPv4-адресов и трёх адресов Telegram. Определение туннеля учитывает тип и название адаптера. При разных маршрутах отображается частичный VPN. Этот индикатор не распознаёт все схемы проксирования, IPv6 и перенаправление внутри сторонних приложений. Пробы привязаны к физическому IPv4-адаптеру. DNS остаётся системным.
+The displayed time is the slower of two fresh connections, including TLS and the service response. Discord checks the API and WebSocket gateway. YouTube checks a 204 endpoint and a Googlevideo TLS endpoint. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples five Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter with system DNS.
 
-Карточки показывают время создания нового соединения, включая согласование TLS и ответ службы. Из двух адресов учитывается более медленный. Время доставки сообщения и задержка голосовой связи могут отличаться.
+Switches apply to new connections. Working connections keep their previous route. Network outages, a process restart or a broken stream can still require reconnection.
 
-## Что показывают индикаторы
+## macOS
 
-* Discord. Проверяются официальный API и открытие WebSocket. Голосовые правила применяются только к Discord.exe. Входящие кадры, ошибки и задержка основного голосового канала определяются по журналам WebRTC установленного Discord. Программа не записывает звук. Если собеседники молчат, отсутствие кадров не доказывает сетевую проблему. После смены стратегии при необходимости повторно войдите в канал. Discord PTB, Canary и голос в браузере не входят в этот профиль.
-* YouTube. Проверяются служебный ответ сайта и TLS-доступность узла Googlevideo. Во время просмотра показан объём полученных данных Googlevideo в Мбит/с. Правила ограничены списком доменов и поддерживаемыми браузерами, включая Яндекс Браузер, Chrome, Edge, Firefox, Brave, Opera и Vivaldi.
-* Telegram. Проверяются маршруты к двум центрам данных Telegram, DC2 и DC4. Программа пробует прямой WebSocket с проверкой сертификата и резервные прямые способы до инфраструктуры Telegram. Для остальных центров доступность зависит от сети. Звонки, групповые голосовые чаты, все CDN, Telegram Web и мобильные клиенты через этот прокси не гарантируются. Встроенный прокси не публикуется в локальной сети. Ссылку на него не надо передавать другим пользователям.
-* Зелёный значок в трее означает, что все включённые проверки прошли, жёлтый предупреждает о неполном результате, красный означает ошибку или отсутствие успешных проверок, серый означает остановку. График показывает последние замеры, красные столбики обозначают ошибки. Прокрутка списка событий выполняется колёсиком мыши.
+1. Choose **osx-arm64** for Apple Silicon or **osx-x64** for Intel. Verify the SHA-256 digest, open the disk image and drag EchiZAP to **Applications**. Launch the copy in Applications. The app is ad-hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/102445) if macOS blocks it.
+2. Quit Discord completely with Command-Q. Click **Open** on the Discord card to launch it with a local proxy configuration. Use **Open** on YouTube to launch a separate profile in Chrome, Brave, Edge or Chromium. Install one of those browsers first. Safari and apps that ignore launch arguments are outside this flow.
+3. Leave **Auto** enabled. A loopback proxy on port 17843 accepts HTTPS CONNECT for listed Discord and YouTube hosts. The client handles TLS. The proxy uses ten transmission patterns and tests alternatives separately. Other hosts use the normal connection. Discord voice UDP stays direct. This preview does not run WinDivert. Network filtering varies by provider. A successful probe alone cannot verify app traffic.
+4. Follow the Telegram instructions below. Minimize the window to keep the app running. For automatic startup, add EchiZAP to Login Items in macOS System Settings.
 
-## Автоматический подбор и история
+## Telegram Desktop
 
-Откройте «Рейтинг и история». В верхнем списке находятся семь групп — Discord HTTPS, YouTube HTTPS, голосовой UDP Discord и четыре группы Telegram для обычных и медийных подключений DC2 и DC4. На графике один столбик соответствует одному часу. Зелёный означает успешные ответы, жёлтый — часть ошибок, красный — отсутствие успешных ответов. Серым обозначены часы без данных. Время над столбиком показывается при наведении. Программа не дополняет пропуски вымышленными измерениями.
+Click **Connect Telegram** on Windows or **Connect** on Mac. Confirm the local address **127.0.0.1** in Telegram Desktop. If nothing opens, check the installed client and its tg:// link handler. Never share the proxy link. Open a chat and download media to verify real traffic. A reachable data center cannot confirm delivery of a particular message. Calls and all media servers are outside the coverage of the checks.
 
-Для каждого из первых двух сервисов доступны 32 варианта HTTPS, включая контрольное прямое подключение. Некоторые стратегии реализуют подходы из [GoodbyeDPI](https://github.com/ValdikSS/GoodbyeDPI), помеченные GD. Обработка выполняется движком Zapret2 с фильтрами приложений и доменов. Отдельный GoodbyeDPI не запускается. Не запускайте другие фильтры с перекрывающимися правилами параллельно.
+When EchiZAP stops, disable its local proxy in Telegram under Settings → Advanced → Connection type. The exact menu name varies by version.
 
-Проверки используют отдельные сокеты EchiZAP. Для рабочих соединений и тестовых запросов используются разные правила. В рейтинг попадают только замеры, подтверждённые движком. Общее число попыток может быть больше суммы результатов в таблице. Проверяются ответы API и шлюза Discord, а для YouTube — служебный адрес и доступность TLS-узла Googlevideo. Каждый кандидат оценивается по двум адресам. После первичного обхода частота фоновых тестов снижается. Проверки продолжают использовать интернет, даже когда окна сервисов закрыты. Для экономии трафика выключите ненужные сервисы или остановите программу.
+### Optional public fallback
 
-Учитываются последние 12 подтверждённых результатов профиля за сутки, медианное время, разброс задержек и частота ошибок. Для перехода на более быстрый вариант нужны повторные успехи и заметный выигрыш. После трёх ошибок либо замеров дольше 2,5 секунды подряд программа ищет свежий успешный резерв. При отсутствии доказанного рабочего варианта остаётся текущая стратегия и продолжаются проверки. Вручную выбранный профиль не меняется автоматически. Настройки «Авто» рекомендуются для обычного использования.
+Enable **@ProxyMTProto** in Settings on Windows with Telegram on Auto, or on the Mac dashboard. Third-party operators can see your IP and connection times, including during tests. They are independent of this project. Leave the option off to avoid contacting them.
 
-Переход выполняется без перезапуска сетевого модуля. Выбранный профиль привязан к конкретному потоку, новое правило применяется к следующему соединению. Уже оборвавшееся соединение восстановить таким переключением нельзя. При смене сети, сбое провайдера, ручном выключении или аварии модуля возможен разрыв. Программа не перезапускает браузер, Discord или Telegram.
+EchiZAP reads the [public feed](https://t.me/s/ProxyMTProto) about once an hour. It checks a rotating batch about every 15 minutes with at most two nodes in parallel. Each node needs an actual Telegram bootstrap reply for DC2 or DC4. No account login is used. A direct connection gets a head start. Only the winning transport receives client data.
 
-### Голос и загрузка данных
+Failed nodes leave rotation. A success resets the failure counter. Removal requires more than ten days of observed failures. Offline periods and gaps over six hours do not advance the count. Up to 64 previously verified entries are cached. They must pass a new check after restart. Disabling the option stops new selections. Restart the local relay to end existing sessions immediately.
 
-* Голос Discord имеет девять вариантов UDP, один из них прямой. Тесты HTTPS не доказывают работоспособность голоса. Для статистики используются реальные звонки стандартного клиента. Показаны RTT, сглаженная изменчивость RTT, доля потерь по изменению счётчиков входящих пакетов и буфер джиттера. Длительное отсутствие входящих пакетов при продолжающейся отправке, высокий RTT и устойчивые потери учитываются как признаки сбоя. Молчание собеседников тоже возможно. Программа не входит в звонки, не включает микрофон и не переподключает пользователя сама. Если текущий канал завис, перезайдите после выбора резерва. Переключатель голоса в окне рейтинга действует со следующего входа.
-* Скорость Googlevideo — поступившая за секунду полезная нагрузка соединений браузера к медиадомену. Учитывается трафик TCP и QUIC в потоке, распознанном движком. Значение может отличаться от битрейта видео. В паузах буферизации и при отсутствии распознанного потока показания отсутствуют. EchiZAP не загружает отдельный ролик для проверки.
-* Telegram Desktop использует отдельный локальный прокси. Фоновая проверка пробует маршруты к DC2 и DC4, включая медийные адреса. На карточке показано время установки соединения с проверкой служебного ответа при первом подключении и после истечения пятиминутного кеша. Для рейтинга программа дополнительно запрашивает первый служебный ответ Telegram и сверяет тип ответа и возвращённое случайное значение. Вход в аккаунт для этого не используется. Скорость медиа измеряется при загрузке через этот прокси. Программа не может оценить доставку конкретного сообщения. Для обычных адресов доступны три варианта, а для медиа — четыре, включая резервное подключение к основному WS-узлу. При ошибке приоритетного маршрута другой пробуется автоматически. Ручной режим определяет порядок попыток.
+## Send a diagnostic report
 
-При смене сети программа использует отдельную локальную историю. Она определяется по хешу адаптера и основного шлюза. Для двух провайдеров на одном маршрутизаторе идентификатор может совпасть. История не отправляется разработчикам. Для передачи используйте EXE из релиза.
+1. Reproduce the issue while EchiZAP is running.
+2. Click **Save logs**. Windows also has this command in the tray menu.
+3. Send **avgrain** the **EchiZAP-logs-…zip** file on your desktop and describe the time, the service and what went wrong.
 
-### Повторные соединения Telegram
+The ZIP contains a summary and a CSV of up to 24 hours of UTC events. The export accepts predefined event codes, timestamps and numeric measurements. It excludes message content, audio, IP addresses, account names, proxy links and secrets. Nothing is uploaded automatically. Background logging is enabled by default. Turning it off stops new events. Older records can remain until rotation. Share only the exported ZIP.
 
-Если основной адрес долго устанавливает соединение, приложение начинает резервную попытку через 360 мс. В автоматическом режиме для DC2 и DC4 при отсутствии проверенной альтернативы допускается вторая попытка открытия того же WebSocket. Проигравшие соединения закрываются. Запросы клиента передаются один раз. После подключения приложение может приготовить ещё один WebSocket для той же группы на срок до 14 секунд. Устаревший резерв закрывается. При смене сети или режима резерв очищается.
+## Updates and removal
 
-## Файлы
+Quit the old app and replace it with the new release. Keep your data directory private. Windows uses %LOCALAPPDATA%\EchiZAP with DPAPI for relay credentials and %ProgramFiles%\EchiZAP\engine-210 for engine files. Mac stores data in ~/Library/Application Support/EchiZAP with owner-only permissions for key files. The browser profile there may contain browsing data.
 
-Настройки и числовые замеры за 24 часа сохраняются в %LOCALAPPDATA%\EchiZAP. Случайный секрет и порт локального прокси хранятся в loopback.bin с защитой Windows DPAPI для текущего пользователя. Не публикуйте эту папку. Служебные файлы извлекаются в %ProgramFiles%\EchiZAP\engine-210. Самодостаточная сборка .NET может распаковывать библиотеки в пользовательский каталог временных файлов. Для удаления отключите прокси в Telegram, завершите программу и удалите её файлы. Другие установки Zapret, WinDivert или системные компоненты не удаляйте.
+Before uninstalling, disable startup and the local Telegram proxy. Close apps launched through EchiZAP, quit EchiZAP and remove its files. Back up any browser profile data you need.
 
+## Build and test
 
-Лицензии сторонних компонентов входят в EXE и извлекаются в папку Notices рядом с движком. Конфигурация, история, ключ и сведения о компьютере пользователя в EXE не входят.
+Use the .NET 8 SDK. On Windows run `dotnet publish EchiZAP.csproj -c Release -r win-x64 --self-contained true`. On macOS run `bash Mac/package.sh osx-arm64` or `bash Mac/package.sh osx-x64` from the repository root.
 
-## Исходный код и контрольная проверка
-
-* --offline запускает проверки выбора маршрутов, локализации, ресурсов и передачи 32 МиБ на этом ПК.
-* --latency выполняет 16 отдельных подключений через временный локальный прокси к основным и медийным узлам DC2 и DC4.
-* --diagnose выполняет 20 проверок и записывает в phases.log время TCP, TLS, открытия WebSocket, служебного подтверждения и общий результат в миллисекундах. Отрицательный номер центра обозначает медиа. Запускайте диагностику при необходимости, она использует сеть.
-* --check-bridge проверяет 4 сквозных подключения и отдельно 14 сочетаний узла и транспорта. Не все способы обязаны работать в конкретной сети.
-
-
-Полный проход по обоим сервисам запускается параметром --bench при остановленном EchiZAP. Он выполняет реальные HTTP-запросы и обновляет локальный рейтинг. Не запускайте его во время звонка. Сборка из корня проекта в Windows при наличии .NET SDK 8 выполняется командой dotnet publish -c Release -r win-x64 --self-contained true. Для проверки локального прокси можно запустить EchiZAP.exe --check-bridge. Используется временный адрес на петлевом интерфейсе, отдельный случайный ключ и начальный служебный запрос без входа в аккаунт. Результат записывается в %LOCALAPPDATA%\EchiZAP\bridge-test.log. Режимы --test, --bench, --recheck и --verify-ui предназначены для разработки. Запускайте их отдельно от обычного экземпляра программы.
-
-## Компоненты и ссылки
-
-* [Zapret2 1.0.9](https://github.com/bol-van/zapret2/releases/tag/v1.0.9) и [руководство](https://github.com/bol-van/zapret2/blob/v1.0.9/docs/manual.en.md).
-* [Flowseal 2.0.0](https://github.com/Flowseal/zapret-discord-youtube/releases/tag/2.0.0) — шаблоны для локальных профилей.
-* [Flowseal tg-ws-proxy 1.12.0](https://github.com/Flowseal/tg-ws-proxy/tree/v1.12.0) — маршруты Telegram и обработка транспортных пакетов. В EchiZAP используется реализация на C# без общедоступных прокси, сторонних воркеров и загрузки списков ретрансляторов.
-* [Telegram MTProto](https://core.telegram.org/mtproto/mtproto-transports), [ссылки Telegram](https://core.telegram.org/api/links#proxy-links), [официальный список подсетей](https://core.telegram.org/resources/cidr.txt).
-* [WinDivert](https://github.com/basil00/WinDivert), [Cygwin](https://cygwin.com/), [.NET](https://github.com/dotnet/runtime), [Windows Desktop](https://github.com/dotnet/wpf). Уведомления и лицензии компонентов находятся в Notices.
+[Verification and limitations](TESTS.md) · [Third-party notices](Notices/) · [Zapret2](https://github.com/bol-van/zapret2) · [Flowseal](https://github.com/Flowseal/zapret-discord-youtube) · [WTelegramClient](https://github.com/wiz0u/WTelegramClient) · [MTProto transports](https://core.telegram.org/mtproto/mtproto-transports) · [Avalonia](https://github.com/AvaloniaUI/Avalonia)
