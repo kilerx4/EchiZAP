@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>EchiZAP</AssemblyName>
+    <Nullable>enable</Nullable>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <DebugType>none</DebugType>
+    <DefineConstants Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(DefineConstants);MAC_APP</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../ReleaseFeed.cs;../UpdateHandoff.cs"/>
+    <Compile Include="../WindowsUpdate.cs" Condition="$([MSBuild]::IsOSPlatform('Windows'))"/>
+    <Compile Include="../Mac/MacUpdate.cs" Condition="$([MSBuild]::IsOSPlatform('OSX'))"/>
+  </ItemGroup>
+</Project>

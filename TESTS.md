@@ -2,6 +2,50 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.3.0 · Update checks and isolation
+
+### Reproducible checks
+
+| Test | What it covers |
+| --- | --- |
+| Windows **--offline** and Mac **--offline** | Stable release filtering, numeric versions, platform and CPU, GitHub origin and redirect limits, digest, body limits, cancellation, disabled automatic checks, six-hour schedule, double-click prevention and a release replaced after detection |
+| **--check-update** | Live GitHub metadata only, no install. Windows writes update-check.log in its data folder. Mac prints the result. |
+| **Checks/windows.ps1** | Builds two disposable, unprivileged WinExe fixtures. Rejects corrupt bytes, mismatched versions and downgrade. Simulates launch failure, verifies the restored EXE, then relaunches into the newer version, preserving pause, checking the portable copy and cleaning the backup. |
+| **Mac/package.sh** on the matching architecture | Builds and checks the signed bundle and image. Mounts the DMG read-only, verifies the bundle, simulates a failed swap into a disposable location, then checks the real GUI startup handshake. The fixture never activates live services. |
+| Windows **--check-scope** | 2,583 WinDivert decisions using the actual generated filters. Includes seven combinations of enabled services, inbound and outbound traffic, IPv4/IPv6, DNS, DNS over TLS, QUIC, discovery, generic STUN, segmented TLS and a second interface. The synthetic packets stay local. |
+| Windows **--check-sites** | Opt-in system DNS resolution for 65 fixed public hostnames and local evaluation of the resulting addresses. No URLs, DNS cache or browser history from the user are read. Only the diagnostic report is written locally. |
+| Windows **--test**, **--verify-ui**, **--check-bridge** | Process and application filters, actual HTTP 204 before and after a profile change on a single TCP socket, both languages, offline update banner fixture, Telegram DC2/DC4 and media. These tests are separate from routine app checks. |
+| Mac **--offline** | Both PAC files, domain boundaries, an out-of-scope CONNECT and a mismatched TLS name refused before dialing, plus ten local HTTPS transmission patterns. |
+
+### Windows observations on one network
+
+The in-app update check found the correct Windows and Mac releases. A separate download-only test of the official 2.2.1 asset verified 74,099,034 bytes against GitHub SHA-256. The packaged 2.3.0 EXE constructed its window and cancelled when the parent closed the pipe. The update fixtures use two local builds. The first public version with this updater still needs a manual installation.
+
+The DNS test found zero candidate matches across 63 address results for 32 control names, including Avito, Ozon, Wildberries, Yandex, VK and Mail. DNS providers and GitHub had 0/14. For 16 service names, 82/82 were candidates. The 37/37 matches for nine other Google names illustrate why IP ranges cannot prove service identity. Counts include addresses shared by multiple names and can change by network.
+
+Separate TLS connections to **youtubei.googleapis.com** and **www.googleapis.com** used the same IPv4 address. Only the former triggered the YouTube profile. Some strategies failed the API check even when the front page and CDN worked. A separate Chromium test using an empty profile caught a regression where a long ClientHello stalled. After handling continuation segments, Google, Google APIs, Avito, YouTube, YouTube API and Googlevideo all returned HTTP responses. The strategy marker appeared only for the last three. The browser test used HTTPS over TCP. QUIC coverage is synthetic.
+
+Across 84 control connections to 14 names (three each with the engine off and on), the test process matched the browser rule. No web strategy was selected. TCP plus TLS medians in milliseconds, excluding DNS and page loading, were as follows.
+
+| Host | Off | On |
+| --- | ---: | ---: |
+| www.avito.ru | 13 | 13 |
+| www.avito.st | 13 | 13 |
+| 00.img.avito.st | 12 | 13 |
+| www.ozon.ru | 32 | 31 |
+| www.wildberries.ru | 17 | 12 |
+| ya.ru | 18 | 18 |
+| vk.com | 36 | 36 |
+| mail.ru | 13 | 13 |
+
+In a separate 120-connection comparison on the physical adapter with Happ running, Avito medians were 13 ms off and 14 ms on. Other Google sites still showed variable TCP setup time, including retransmission-sized delays. Even when no profile is applied, the driver can encounter connection setup and headerless outgoing fragments at shared addresses. This test does not establish zero overhead. The adapter-specific rule subsequently prevented profile selection for all three YouTube checks via Happ and retained it for all three via the physical interface.
+
+These are connectivity tests. They do not measure a full Avito page, sustained video throughput, voice audibility, or performance on another provider. The four live Telegram bootstrap checks succeeded. Individual fallback transports can still be unreachable. No user messages were sent.
+
+### По-русски
+
+Проверены откат и запуск новой версии на временных копиях, 2 583 решения сетевого фильтра, 65 имён через системный DNS и границы доменов на одном IP. Для Авито время TCP и TLS в первом сравнении составило 13 мс в обоих режимах. На общих адресах Google возможна задержка при установке соединения даже без применения профиля. Пакеты на отдельном интерфейсе Happ отфильтрованы. Реальная слышимость в голосовом канале и длительное воспроизведение видео требуют отдельной проверки.
+
 ## Windows 2.2.1 · Connection scope
 
 - **--check-scope** generates the complete WinDivert filter with the bundled winws2 dry run and evaluates it on synthetic packets. All 798 decisions passed across seven enabled-service combinations, including inbound and outbound traffic, IPv4, IPv6, HTTPS, QUIC, Discord voice setup and disabled services. No synthetic packet is transmitted.

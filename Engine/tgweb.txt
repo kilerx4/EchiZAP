@@ -4,4 +4,3 @@ t.me
 telegra.ph
 telegram-cdn.org
 telesco.pe
-telegram.dog

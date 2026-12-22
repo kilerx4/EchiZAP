@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace EchiZAP;
 
-internal sealed record Options(bool Tray=true,bool Notify=true,bool Quiet=false,bool Logging=true,bool Community=false){
+internal sealed record Options(bool Tray=true,bool Notify=true,bool Quiet=false,bool Logging=true,bool Community=false,bool AutoCheck=true){
     internal static string Home=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EchiZAP");
     static string FileName=>Path.Combine(Home,"settings.json");
     internal static Options Read(){
@@ -25,6 +25,8 @@ internal static class Startup {
     static string Name=>"EchiZAP-"+Sid;
     static string Root=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"EchiZAP");
     static string Exe=>Path.Combine(Root,"Startup",Sid,"EchiZAP.exe");
+    static string Source=>Path.Combine(Path.GetDirectoryName(Exe)!,"portable.txt");
+    internal static bool ProtectedCopy=>string.Equals(Environment.ProcessPath,Exe,StringComparison.OrdinalIgnoreCase);
     static dynamic Connect(){
         dynamic service=Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service",true)!)!;
         service.Connect();return service;
@@ -53,10 +55,30 @@ internal static class Startup {
             if(File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))throw new IOException("Unexpected link");
         }
         var source=Environment.ProcessPath!;
+        if(ProtectedCopy)return;
+        if(File.Exists(Exe)){
+            var installed=System.Diagnostics.FileVersionInfo.GetVersionInfo(Exe);
+            if(new Version(installed.FileMajorPart,installed.FileMinorPart,installed.FileBuildPart)>ReleaseFeed.Current)
+                throw new IOException("Newer startup version installed");
+        }
+        // Remember the original only in the protected per-user startup directory.
+        if(!File.Exists(Source)||File.ReadAllText(Source)!=source){
+            var receipt=Source+"."+Guid.NewGuid().ToString("N");
+            File.WriteAllText(receipt,source);
+            File.Move(receipt,Source,true);
+        }
         if(File.Exists(Exe)&&Hash(Exe)==Hash(source))return;
         var tmp=Exe+"."+Guid.NewGuid().ToString("N");File.Copy(source,tmp);
         if(Hash(tmp)!=Hash(source))throw new IOException("Copy verification failed");
         File.Move(tmp,Exe,true);
+    }
+    internal static void SyncPortable(string priorHash){
+        if(!ProtectedCopy||!File.Exists(Source)||!Enabled())return;
+        var original=File.ReadAllText(Source);
+        if(!Path.IsPathFullyQualified(original)||original.StartsWith(@"\\")||
+            !Path.GetFileName(original).Equals("EchiZAP.exe",StringComparison.OrdinalIgnoreCase)||
+            original.Equals(Exe,StringComparison.OrdinalIgnoreCase)||!File.Exists(original))return;
+        UpdateInstaller.SyncCopy(Exe,original,priorHash);
     }
     static void Register(dynamic service,dynamic folder,string name,string path,bool test){
         dynamic d=service.NewTask(0);

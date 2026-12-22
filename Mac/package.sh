@@ -34,3 +34,8 @@ fi
 ln -s /Applications "$out/Applications"
 hdiutil create -quiet -volname "EchiZAP" -srcfolder "$out" -format UDZO "dist/EchiZAP-$rid.dmg"
 hdiutil verify "dist/EchiZAP-$rid.dmg"
+if [[ "$(uname -m)" == "$arch" ]]; then
+  version="$(plutil -extract CFBundleShortVersionString raw -o - Mac/Info.plist)"
+  dotnet build Checks/UpdateKit.csproj -c Release -p:PublishSingleFile=false -o "$out-check"
+  dotnet "$out-check/EchiZAP.dll" "dist/EchiZAP-$rid.dmg" "$version"
+fi

@@ -21,7 +21,7 @@ internal static class Connector {
                 var result=await dial(path,cancel).ConfigureAwait(false);
                 if(!winner.TrySetResult(result))result.Dispose();
             }catch(Exception e){
-                if(Interlocked.Decrement(ref left)==0)winner.TrySetException(new IOException("No Telegram route",e));
+                if(Interlocked.Decrement(ref left)==0)winner.TrySetException(new IOException("No reachable endpoint",e));
             }
         }
         if(left==0)throw new IOException("No candidates");

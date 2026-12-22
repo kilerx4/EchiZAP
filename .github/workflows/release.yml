@@ -29,6 +29,9 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: "8.0.425"
+      - name: Test replacement, launch failure and rollback with two local builds
+        shell: pwsh
+        run: ./Checks/windows.ps1
       - name: Build one Windows executable
         shell: pwsh
         run: |
@@ -48,7 +51,7 @@ jobs:
           $check = Start-Process -FilePath $files[0].FullName -ArgumentList '--check-scope' -WindowStyle Hidden -PassThru
           if (!$check.WaitForExit(60000) -or $check.ExitCode -ne 0) { throw 'Driver filter tests failed' }
           $scope = Get-Content "$env:LOCALAPPDATA\EchiZAP\scope-test.log"
-          if ($scope[-1] -ne 'DONE' -or $scope -notcontains 'OK 798 synthetic IPv4/IPv6 packet decisions') { throw 'Missing scope checks' }
+          if ($scope[-1] -ne 'DONE' -or $scope -notcontains 'OK 798 synthetic IPv4/IPv6 packet decisions' -or $scope -notcontains 'OK 1498 extra DNS, DoH, TLS, QUIC, UDP and direction decisions' -or $scope -notcontains 'OK 210 split handshake and encrypted record decisions' -or $scope -notcontains 'OK 77 exclusions on other adapters') { throw 'Missing scope checks' }
           $scope
       - name: Publish one verified asset
         shell: pwsh

@@ -53,10 +53,51 @@ local function run(ctx,d,chain)
     d.arg=old
     return verdict
 end
+-- Keep a second exact/suffix check before any change, including the built-in probes.
+local function domains(file)
+    local names={}
+    for line in io.lines(file) do
+        local name=line:match("^%s*([%w%.%-]+)%s*$")
+        if name then names[name]=true end
+    end
+    return names
+end
+local allowed={["1"]=domains("hosts.txt"),["2"]=domains("youtube.txt"),["4"]=domains("tgweb.txt")}
+local function permitted(key,host)
+    if type(host)~="string" or #host>253 or not host:match("^[%w%.%-]+$") or host:find("%.%.") then return false end
+    local name=host:lower()
+    for part in name:gmatch("[^.]+") do
+        if #part>63 or part:find("^%-") or part:find("%-$") then return false end
+    end
+    if name:find("^%.") or name:find("%.$") then return false end
+    while name do
+        if key=="test" then
+            if allowed["1"][name] or allowed["2"][name] then return true end
+        elseif allowed[key] and allowed[key][name] then return true end
+        name=name:match("^[^.]+%.(.+)$")
+    end
+    return false
+end
+if pl_selftest then
+    assert(permitted("2","www.youtube.com") and permitted("2","I.YTIMG.COM"))
+    assert(permitted("1","gateway.discord.gg") and permitted("4","web.telegram.org"))
+    for _,host in ipairs({"www.avito.ru","youtube.com.avito.ru","notyoutube.com","t.me.evil.org","accounts.google.com","www.googleapis.com","google.com","drive.google.com","ytimg.com.evil","www..youtube.com","dns.google","1.1.1.1",""}) do
+        for _,id in ipairs({"1","2","4","test"}) do assert(not permitted(id,host)) end
+    end
+end
 local function dispatch(ctx,d)
     if not d.outgoing or not d.track then return VERDICT_PASS end
     local st=d.track.lua_state
     local key=d.arg.key
+    local host=d.track.hostname
+    if key=="3" then
+        if d.l7payload~="discord_ip_discovery" then return VERDICT_PASS end
+    elseif key=="4" and d.dis.tcp and (d.l7payload=="mtproto_initial" or d.l7payload=="unknown") then
+        -- The native profile additionally requires Telegram.exe and a Telegram DC address.
+        if not d.dis.payload or #d.dis.payload~=64 then return VERDICT_PASS end
+    elseif not permitted(key,host) then
+        return VERDICT_PASS
+    end
     local n=st.pl_index
     if n==nil then
         if key=="test" then
@@ -68,6 +109,7 @@ local function dispatch(ctx,d)
             n=rules()[tonumber(key)] or 0
         end
         st.pl_index=n
+        if key=="2" and (host=="googlevideo.com" or host:find("%.googlevideo%.com$")) then write("yt.open","1") end
         if pl_selftest and key~="test" then write("hot",key..":"..tostring(n)) end
     end
     if n<=0 then return VERDICT_PASS end
@@ -85,20 +127,6 @@ function pl_select(ctx,d)
     local ok,res=pcall(dispatch,ctx,d)
     if ok then return res end
     write("pl.error",string.sub(tostring(res),1,180))
-    return VERDICT_PASS
-end
--- Per-second total payload at Googlevideo. No hostnames, addresses or content are logged.
-local amount,second=0,0
-function pl_rate(ctx,d)
-    if not d.outgoing and d.track and d.track.lua_state.pl_index and d.track.lua_state.pl_index>0 and d.dis.payload then
-        local s=os.time()
-        if s~=second then
-            if second>0 then write("yt.rate",tostring(second).." "..tostring(amount)) end
-            second=s
-            amount=0
-        end
-        amount=amount+#d.dis.payload
-    end
     return VERDICT_PASS
 end
 local init=rules();write("pl.ready",tostring(init[1]).." "..tostring(init[2]))

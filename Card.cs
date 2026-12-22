@@ -49,7 +49,7 @@ internal class Card{
         Picker.ToolTip=Ui.L("Авто меняет профиль при повторных сбоях. В ручном режиме выбор сохраняется.","Auto switches after repeated failures. Manual selections are saved.");
         if(i==2)Picker.ToolTip=Ui.L("Приоритет подключения. При ошибке автоматически проверяются другие прямые маршруты Telegram.","Connection preference. If a route fails, other direct Telegram routes are tried automatically.");
         graph.ToolTip=Ui.L("Время ответа за последние 18 проверок. Красным отмечены ошибки.","Response time for the last 18 checks. Red bars indicate failures.");
-        sub.ToolTip=new[]{Ui.L("Счётчики WebRTC из журнала Discord, только основной голосовой канал.","WebRTC counters from the Discord log for the main voice channel only."),Ui.L("Включены домены YouTube и Googlevideo в поддерживаемых браузерах. Скорость показывает объём принятых данных за секунду.","Incoming payload from Googlevideo in supported browsers."),Ui.L("Проверка маршрута к DC2 и DC4. Это не проверка Telegram Web. Для связи нужен Telegram Desktop с включённым локальным прокси.","DC2 and DC4 reachability. Enable the local proxy in Telegram Desktop.")}[i];
+        sub.ToolTip=new[]{Ui.L("Счётчики WebRTC из журнала Discord, только основной голосовой канал.","WebRTC counters from the Discord log for the main voice channel only."),Ui.L("Отмечается новое соединение с Googlevideo. Входящий трафик проходит напрямую.","Shows new Googlevideo connections. Incoming traffic stays direct."),Ui.L("Проверка маршрута к DC2 и DC4. Это не проверка Telegram Web. Для связи нужен Telegram Desktop с включённым локальным прокси.","DC2 and DC4 reachability. Enable the local proxy in Telegram Desktop.")}[i];
     }
     public void Add(Report r){
         Last=r;history.Enqueue(r.Ms);if(history.Count>18)history.Dequeue();graph.Children.Clear();
@@ -82,7 +82,7 @@ internal class Card{
         if(index<2&&enable&&Last is {Ok:true,Verified:false}){state=Ui.L("Без подтверждения","Unverified");color=Amber;}
         status.Text=state;status.Foreground=dot.Fill=B(color);
         detail.Text=enable?Last?.Detail??Ui.L("Ожидание ответа","Waiting for response"):Ui.L("Правила не применяются","Rules inactive");
-        detail.ToolTip=Ui.L("Время нового подключения. Для оценки берётся более медленный ответ из двух.","New connection time. The slower of the two checks determines the result.")+"\n"+detail.Text;
+        detail.ToolTip=Ui.L("Время нового подключения по самому медленному адресу.","New connection time for the slowest endpoint.")+"\n"+detail.Text;
         sub.Text=enable?index switch{0=>v.Status+"   ·   UDP "+(voice+1),1=>yt,_=>tg==null?Ui.L("Прокси не запущен","Proxy stopped"):tg.Sessions>0?Ui.L("Сеансов ","Sessions ")+tg.Sessions+"  ·  "+tg.Dcs+Ui.L("  ·  получено ","  ·  received ")+(tg.InBytes/1048576d).ToString("0.00")+Ui.L(" МБ"," MB"):Ui.L("Ожидание Telegram Desktop","Waiting for Telegram Desktop")}:"";
 
         label.ToolTip=index<2&&enable?Catalog.Names[Rule.Effective]:null;

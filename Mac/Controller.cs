@@ -10,6 +10,7 @@ internal sealed class Settings {
     public bool English{get;set;}=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="ru";
     public bool Logging{get;set;}=true;
     public bool Community{get;set;}
+    public bool AutoCheck{get;set;}=true;
     public int[] Modes{get;set;}=new[]{-1,-1};
     static string FileName=>Path.Combine(Options.Home,"settings.json");
     internal static Settings Read(){

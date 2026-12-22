@@ -18,7 +18,7 @@ internal static class CaptureScope {
         "64.233.160.0/19","66.102.0.0/20","66.249.64.0/19","72.14.192.0/18",
         "74.125.0.0/16","108.177.0.0/17","142.250.0.0/15","172.217.0.0/16",
         "172.253.0.0/16","173.194.0.0/16","192.178.0.0/15","209.85.128.0/17",
-        "216.58.192.0/19","216.239.32.0/19","2001:4860::/32","2404:6800::/32",
+        "216.58.192.0/19","216.239.32.0/19","2404:6800::/32",
         "2607:f8b0::/32","2800:3f0::/32","2a00:1450::/32","2c0f:fb50::/32"
     };
     static IEnumerable<string> Telegram(){
@@ -39,18 +39,26 @@ internal static class CaptureScope {
     }
     static readonly string dc=Addresses(Discord),yt=Addresses(YouTube),tg=Addresses(Telegram());
 
-    // Discord voice hosts vary by call. Match discovery or STUN on the dedicated
-    // UDP ports only. Audio, video and unrelated UDP payloads pass the driver.
-    const string Voice="(outbound and udp and ((remotePort>=19294 and remotePort<=19344) or (remotePort>=50000 and remotePort<=50100))"+
-        " and ((udp.PayloadLength==74 and udp.Payload32[0]==0x00010046) or (udp.PayloadLength>=20 and udp.Payload32[1]==0x2112A442)))";
-    internal static string Filter(int[] selected){
+    // A ClientHello can span several TCP segments (including Chromium by default).
+    // Diverting only its first segment strands the engine's reassembly buffer.
+    // Continuations have no TLS header, so the stateless gate cannot classify them
+    // on its own. Exclude complete app-data, change-cipher and alert record starts.
+    // Only the engine's process + parsed host/protocol gates can select a strategy.
+    const string Hello="(tcp and (tcp.Syn or (tcp.PayloadLength>0 and (tcp.PayloadLength<3 or "+
+        "(tcp.Payload16[0]!=0x1703 and tcp.Payload16[0]!=0x1403 and tcp.Payload16[0]!=0x1503) or tcp.Payload[2]>4))))";
+    const string Initial="(udp and udp.PayloadLength>=1200 and ((udp.Payload[0]>=0xc0 and udp.Payload[0]<=0xcf and udp.Payload32[1b]==1)"+
+        " or (udp.Payload[0]>=0xd0 and udp.Payload[0]<=0xdf and udp.Payload32[1b]==0x6b3343cf)))";
+    const string Voice="(udp and ((remotePort>=19294 and remotePort<=19344) or (remotePort>=50000 and remotePort<=50100))"+
+        " and udp.PayloadLength==74 and udp.Payload32[0]==0x00010046 and udp.Payload32[2]==0 and udp.Payload32[17]==0 and udp.Payload16[36]==0)";
+    internal static string Filter(int[] selected,int adapter){
+        if(adapter<=0)return "false";
         var clauses=new List<string>();
         if(selected[0]>=0){
-            clauses.Add($"({dc} and (remotePort==443 or (tcp and (remotePort==2053 or remotePort==2083 or remotePort==2087 or remotePort==2096 or remotePort==8443))))");
+            clauses.Add($"({dc} and (({Hello} and (remotePort==443 or remotePort==2053 or remotePort==2083 or remotePort==2087 or remotePort==2096 or remotePort==8443)) or ({Initial} and remotePort==443)))");
             clauses.Add(Voice);
         }
-        if(selected[1]>=0)clauses.Add($"(remotePort==443 and {yt})");
-        if(selected[2]>=0)clauses.Add($"({tg} and (remotePort==443 or (tcp and (remotePort==80 or remotePort==8888))))");
-        return clauses.Count==0?"false":"("+string.Join(" or ",clauses)+")";
+        if(selected[1]>=0)clauses.Add($"(remotePort==443 and {yt} and ({Hello} or {Initial}))");
+        if(selected[2]>=0)clauses.Add($"({tg} and (({Hello} and (remotePort==443 or remotePort==80 or remotePort==8888)) or (remotePort==443 and {Initial})))");
+        return clauses.Count==0?"false":$"(outbound and !loopback and ifIdx=={adapter} and ("+string.Join(" or ",clauses)+"))";
     }
 }

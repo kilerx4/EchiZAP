@@ -2,7 +2,7 @@ name: macOS packages
 on:
   push:
     branches: [main]
-    paths: ["Mac/**", ".github/workflows/mac.yml", "Community.cs", "TelegramTransport.cs", "Routes.cs", "Health.cs", "Support*.cs", "ThirdParty/**"]
+    paths: ["Mac/**", "Checks/**", "Update*.cs", "ReleaseFeed.cs", "Engine/hosts.txt", "Engine/youtube.txt", ".github/workflows/mac.yml", "Community.cs", "TelegramTransport.cs", "Routes.cs", "Health.cs", "Support*.cs", "ThirdParty/**"]
     tags: ["mac-v*.*.*"]
   workflow_dispatch:
 concurrency:
@@ -63,6 +63,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: osx-*
@@ -74,7 +77,13 @@ jobs:
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^mac-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test -s EchiZAP-osx-x64.dmg && test -s EchiZAP-osx-arm64.dmg
-          echo 'Apple Silicon — arm64. Intel — x64. Drag EchiZAP to Applications. Ad-hoc signed, no Apple notarization. Telegram relay and scoped HTTPS for Discord and YouTube. Voice UDP remains direct. See README for setup.' > notes.txt
-          echo >> notes.txt
-          sha256sum EchiZAP-osx-*.dmg >> notes.txt
+          [[ "$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' Mac/EchiZAP.Mac.csproj)" == "${GITHUB_REF_NAME#mac-v}" ]]
+          file="releases/$GITHUB_REF_NAME.md"
+          test -s "$file"
+          cp "$file" notes.txt
+          printf '\n## SHA-256\n\n' >> notes.txt
+          for image in EchiZAP-osx-*.dmg; do
+            hash=$(sha256sum "$image" | awk '{print toupper($1)}')
+            printf -- '- **%s** — `%s`\n' "$image" "$hash" >> notes.txt
+          done
           gh release create "$GITHUB_REF_NAME" EchiZAP-osx-arm64.dmg EchiZAP-osx-x64.dmg --verify-tag --latest=false --title "EchiZAP for macOS ${GITHUB_REF_NAME#mac-}" --notes-file notes.txt

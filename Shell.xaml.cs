@@ -33,6 +33,25 @@ public partial class Shell:Window{
     }
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(2)};
     readonly Engine engine=new();
+    readonly UpdateSession updates=new();
+    internal bool Paused=>!running;
+    void UpdateClick(object sender,RoutedEventArgs e){
+        if(!preview&&!shutting&&ready)_=updates.Click();
+    }
+    void CancelUpdate(object sender,RoutedEventArgs e)=>updates.Cancel();
+    void PaintUpdates(UpdateSession? sample=null){
+        var model=sample??updates;
+        CancelDownload.Content=Ui.L("Отмена","Cancel");
+        CancelDownload.Visibility=model.CanCancel?Visibility.Visible:Visibility.Collapsed;
+        var menu=tray.ContextMenuStrip!.Items;
+        InstallButton.Content=UpdateButton.Content=menu[7].Text=model.Label;
+        menu[7].Enabled=UpdateButton.IsEnabled=InstallButton.IsEnabled=!model.Busy&&!shutting;
+        UpdateButton.ToolTip=InstallButton.ToolTip=UpdateHint.Text=model.Detail;
+        UpdateNotice.Visibility=model.Available||model.Installing?Visibility.Visible:Visibility.Collapsed;
+        UpdateButton.Visibility=UpdateNotice.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
+        menu[5].Enabled=PrefsButton.IsEnabled=!model.Installing;
+        VersionText.Text="avgrain   ·   EchiZAP "+SupportLog.Version+"   ·   Zapret2 1.0.9";
+    }
     readonly Voice voice=new();
     TelegramBridge? tg;
     string lastTg="",errTg="";
@@ -81,11 +100,6 @@ public partial class Shell:Window{
         Height=Math.Min(Height,SystemParameters.WorkArea.Height-20);
         Width=Math.Min(Width,SystemParameters.WorkArea.Width-20);
         Directory.CreateDirectory(folder);
-        if(!preview){
-            Log.On(prefs.Logging);
-            Log.Add(ActionKind.Start);
-            LogSettings();
-        }
         int[] cfg={0,0,0,8,3,0};
         try{int[]? saved=JsonSerializer.Deserialize<int[]>(File.ReadAllText(Settings));if(saved?.Length==6 && saved.Take(2).All(n=>n>=-1&&n<=32)&&saved[2]>=-1&&saved[2]<=3&&saved.Skip(3).All(n=>n>=0&&n<=31))cfg=saved;}catch{}
         for(int i=0;i<3;i++){
@@ -96,7 +110,7 @@ public partial class Shell:Window{
         }
         var icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!;
         Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
-        tray.Icon=icon;tray.Text="EchiZAP";tray.Visible=!preview;
+        tray.Icon=icon;tray.Text="EchiZAP";
         var menu=tray.ContextMenuStrip=new Forms.ContextMenuStrip();
         menu.Items.Add(Ui.L("Открыть EchiZAP","Open EchiZAP"),null,(_,_)=>OpenWindow());
         menu.Items.Add(Ui.L("Проверить сейчас","Check now"),null,(_,_)=>Request());
@@ -105,27 +119,53 @@ public partial class Shell:Window{
         menu.Items.Add(Ui.L("Остановить и выйти","Stop and exit"),null,(_,_)=>Quit());
         menu.Items.Insert(3,new Forms.ToolStripMenuItem(Ui.L("Настройки","Settings"),null,(_,_)=>{OpenWindow();Preferences(this,new RoutedEventArgs());}));
         menu.Items.Add(Ui.L("Сохранить логи","Save logs"),null,(_,_)=>ExportLogs(this,new RoutedEventArgs()));
+        menu.Items.Add(new Forms.ToolStripMenuItem("",null,(_,_)=>{OpenWindow();UpdateClick(this,new RoutedEventArgs());}));
+        updates.Changed+=()=>{if(!shutting)PaintUpdates();};
+        updates.Message+=msg=>{
+            if(shutting)return;
+            Event(msg,updates.State==UpdateState.Error?Card.Amber:Card.Green);
+            if(updates.Available)Notify(msg);
+        };
+        updates.Restart+=Quit;
         tray.DoubleClick+=(_,_)=>OpenWindow();tray.BalloonTipClicked+=(_,_)=>OpenWindow();
         Localize();
         SourceInitialized+=(_,_)=>{int one=1;DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle,20,ref one,4);};
         Closing+=(_,e)=>{if(!quitting){e.Cancel=true;Hide();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};
-        Closed+=(_,_)=>{timer.Stop();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
-        timer.Tick+=(_,_)=>{ReadVpn();Step();};
+        if(!preview)System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=AddressChanged;
+        Closed+=(_,_)=>{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;timer.Stop();updates.Dispose();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
+        timer.Tick+=(_,_)=>{if(!preview)updates.Tick();ReadVpn();Step();};
         Loaded+=async (_,_)=>{
+            if(!preview){
+                Log.On(prefs.Logging);
+                Log.Add(ActionKind.Start);
+                LogSettings();
+                tray.Visible=true;
+                updates.Configure(prefs.AutoCheck);
+                if(UpdateHandoff.Updated)Event(Ui.L("Установлена EchiZAP ","Updated to EchiZAP ")+SupportLog.Version,Card.Green);
+            }
             bool startup=Environment.GetCommandLineArgs().Contains("--startup");
             if(startup && prefs.Tray && !preview)Hide();
             if(preview) _=InspectApp();
             Paint();
             try{
                 await Task.Run(Engine.Install);
-                if(!startup&&!preview)try{await Task.Run(()=>{if(Startup.Enabled())Startup.Set(true);});}catch{Event(Ui.L("Не удалось обновить автозапуск","Could not refresh startup task"),Card.Amber);}
-                ready=true;running=!Environment.GetCommandLineArgs().Contains("--paused");pending=true;
+                if(!startup&&!preview)try{
+                    await Task.Run(()=>{
+                        if(Startup.ProtectedCopy){
+                            if(UpdateHandoff.Updated)Startup.SyncPortable(UpdateHandoff.PriorHash);
+                        }else if(Startup.Enabled())Startup.Set(true);
+                    });
+                }catch{Event(Ui.L("Не удалось обновить автозапуск","Could not refresh startup task"),Card.Amber);}
+                ready=true;running=!UpdateHandoff.Paused&&!Environment.GetCommandLineArgs().Contains("--paused");pending=true;
                 if(!running)Log.Add(ActionKind.Pause);
-                Event(Ui.L("EchiZAP 2.2.1  ·  Правила применяются к новым соединениям.","EchiZAP 2.2.1  ·  Rules apply to new connections."));
+                Event("EchiZAP "+SupportLog.Version+Ui.L("  ·  Правила применяются к новым соединениям.","  ·  Rules apply to new connections."));
                 timer.Start();ReadVpn();Step();
             }catch(Exception e){Problem(e);ready=true;timer.Start();}
         };
+    }
+    void AddressChanged(object? sender,EventArgs args){
+        if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{if(!shutting)Request();}));
     }
     void Save(){
         if(preview)return;
@@ -170,12 +210,12 @@ public partial class Shell:Window{
     void Paint(){
         bool enabled=running&&engine.Alive;
         int n=cards.Count(c=>c.Rule.Effective>=0),ok=cards.Count(c=>c.Rule.Effective>=0&&c.Healthy && c.Last?.Verified==true && (c!=cards[2]||tg!=null&&!tg.RecentFailure) && (c!=cards[0]||(!voice.Silent&&!voice.Issue)));
-        string h=!ready?Ui.L("Подготовка модуля","Preparing engine"):error!=""?Ui.L("Ошибка запуска","Startup error"):!running?Ui.L("Остановлено","Stopped"):n==0?Ui.L("Все сервисы выключены","All services off"):!enabled?Ui.L("Запускаем Zapret2","Starting Zapret2"):wire==null?Ui.L("Нет прямого подключения","No direct connection"):checkedAt==default?Ui.L("Проверяем соединения","Checking connections"):ok==n?Ui.L("Все проверки пройдены","All checks passed"):Ui.L($"Проверки пройдены   {ok} из {n}",$"Checks passed   {ok} of {n}");
+        string h=!ready?Ui.L("Подготовка модуля","Preparing engine"):error!=""?Ui.L("Ошибка запуска","Startup error"):!running?Ui.L("Остановлено","Stopped"):n==0?Ui.L("Все сервисы выключены","All services off"):wire==null?Ui.L("Нет прямого подключения","No direct connection"):!enabled?Ui.L("Запускаем Zapret2","Starting Zapret2"):checkedAt==default?Ui.L("Проверяем соединения","Checking connections"):ok==n?Ui.L("Все проверки пройдены","All checks passed"):Ui.L($"Проверки пройдены   {ok} из {n}",$"Checks passed   {ok} of {n}");
         if(n==1 && enabled && wire!=null && checkedAt!=default)h=ok==1?Ui.L("Проверки пройдены","Checks passed"):Ui.L("Есть сбой соединения","Connection issue");
         Headline.Text=h;
         string hue=error!=""?Card.Red:!running||n==0?Card.Gray:enabled&&wire!=null&&ok==n?Card.Green:checkedAt!=default&&ok==0?Card.Red:Card.Amber;
         Lamp.Fill=Card.B(hue);TrayColor(hue);
-        Route.Text=error!=""?Ui.L("Подробности в событиях","See events for details"):!running?Ui.L("Проверки и обработка трафика выключены","Checks and traffic processing are off"):wire==null?Ui.L("Ожидание Ethernet или Wi-Fi","Waiting for Ethernet or Wi-Fi"):wire.Name+Ui.L("   /   прямая проверка","   /   direct checks")+"   ·   "+vpnStatus;
+        Route.Text=error!=""?Ui.L("Подробности в событиях","See events for details"):!running?Ui.L("Проверки сервисов и обработка трафика выключены","Service checks and traffic processing are off"):wire==null?Ui.L("Ожидание Ethernet или Wi-Fi","Waiting for Ethernet or Wi-Fi"):wire.Name+Ui.L("   /   прямая проверка","   /   direct checks")+"   ·   "+vpnStatus;
         Clock.Text=checkedAt==default?"—":checkedAt.ToString("HH:mm:ss");
         Power.Content=running?Ui.L("Остановить","Stop"):Ui.L("Запустить","Start");Power.IsEnabled=ready;
         Refresh.Content=busy?Ui.L("Проверяем…","Checking…"):Ui.L("Проверить","Check");Refresh.IsEnabled=running&&!busy&&n>0;
@@ -206,23 +246,49 @@ public partial class Shell:Window{
         if(!running&&!pending)return;
         busy=true;
         try{
-            if(pending){
+            bool configuring=pending;
+            if(configuring){
                 pending=false;
-                if(!running){StopTelegram();engine.Stop();checkedAt=default;raceText=Ui.L("Автоподбор остановлен","Auto selection stopped");return;}
+                if(!running||!Modes().Any(n=>n>=0)){
+                    StopTelegram();engine.Stop();checkedAt=default;
+                    raceText=Ui.L("Автоподбор остановлен","Auto selection stopped");return;
+                }
                 if(cards[2].Rule.Mode==-1)StopTelegram();
                 if(!File.Exists(Path.Combine(Engine.Root,"winws2.exe")))await Task.Run(Engine.Install);
-                Paint();
-                Apply();await engine.Switch(Engine.Build(Modes()));
                 next=DateTime.MinValue;checkedAt=default;
             }
             if(!running||pending||shutting||!Modes().Any(n=>n>=0))return;
+            if(configuring||DateTime.Now>=next||refreshRequested){
+                var detected=await Task.Run(Wire.Detect);
+                if(pending||!running||shutting)return;
+                bool changedAdapter=detected==null?wire!=null:!detected.SameLink(wire)||network!=Catalog.Network(detected);
+                if(changedAdapter){
+                    wire=detected;
+                    Log.Add(ActionKind.Network,Area.App,wire==null?Outcome.NoNetwork:Outcome.Connected);
+                    foreach(var c in cards)c.Clear();
+                    if(wire!=null)LoadNetwork(wire);
+                    else{generation++;rateText="";}
+                    Event(wire==null?Ui.L("Адаптер недоступен. Подбор приостановлен.","No adapter. Auto selection paused."):Ui.L("Проверки через ","Checks via ")+wire.Name+".");
+                }
+                if(wire==null){
+                    refreshRequested=false;engine.Stop();StopTelegram();
+                    next=DateTime.Now.AddSeconds(8);return;
+                }
+                if(configuring||changedAdapter){
+                    Paint();Apply();
+                    await engine.Switch(Engine.Build(Modes(),wire.Index));
+                    if(pending||!running||shutting)return;
+                }
+                SetTelegram();
+            }
+            if(wire==null)return;
             if(!engine.Alive){
                 if(DateTime.Now<retryEngine)return;
                 if(++engineFaults>3)throw new Exception(Ui.L("Модуль несколько раз завершился. Проверьте конфликты с другими программами.","Engine stopped repeatedly. Check for conflicts."));
                 Event(Ui.L("Модуль остановился, восстанавливаем работу.","Engine stopped. Recovering."),Card.Amber);
                 Log.Add(ActionKind.Restart,Area.Engine,Outcome.Failed,a:engineFaults);
                 retryEngine=DateTime.Now.AddSeconds(20);
-                Apply();await engine.Switch(Engine.Build(Modes()));
+                Apply();await engine.Switch(Engine.Build(Modes(),wire.Index));
             }
             if(tg!=null && tg.Sessions>0 && tg.InBytes>0 && lastTg!=tg.Dcs){
                 lastTg=tg.Dcs;Event(Ui.L("Telegram Desktop  ·  есть входящие данные через ","Telegram Desktop  ·  received data from ")+lastTg,Card.Green);
@@ -231,17 +297,6 @@ public partial class Shell:Window{
             UpdateRates();
             if(DateTime.Now<next&&!refreshRequested){Scout();return;}
             refreshRequested=false;Paint();
-            var detected=await Task.Run(Wire.Detect);
-            if(detected==null?wire!=null:!detected.SameLink(wire)||network!=Catalog.Network(detected)){
-                wire=detected;
-                Log.Add(ActionKind.Network,Area.App,wire==null?Outcome.NoNetwork:Outcome.Connected);
-                foreach(var c in cards){c.Clear();}
-                if(wire!=null)LoadNetwork(wire);
-                else {generation++;rateText="";}
-                Event(wire==null?Ui.L("Адаптер недоступен. Подбор приостановлен.","No adapter. Auto selection paused."):Ui.L("Проверки через ","Checks via ")+wire.Name+".");
-            }
-            SetTelegram();
-            if(wire==null){next=DateTime.Now.AddSeconds(8);return;}
             var route=wire;
             var tasks=cards.Select((c,i)=>c.Rule.Effective<0?Task.FromResult<Report?>(null):Probe(i,route)).ToArray();
             if(cards[0].Rule.Effective>=0)voice.Read();
@@ -307,6 +362,9 @@ public partial class Shell:Window{
                 Request();
             }
         }
+        // Observe an idle interval so asynchronous scouting does not race the language test.
+        timer.Stop();
+        for(int i=0;i<80&&(busy||scouting);i++)await Task.Delay(150);
         await Snapshot();
         if(preview && ready && running){
             var before=Modes();
@@ -323,15 +381,26 @@ public partial class Shell:Window{
     async Task Snapshot(){
         await Task.Delay(250);
         UpdateLayout();
-        var content=(FrameworkElement)Content;var bitmap=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);
-        var visual=new DrawingVisual();
-        using(var dc=visual.RenderOpen()){
-            dc.DrawRectangle(Background,null,new Rect(0,0,ActualWidth,ActualHeight));
+        void Capture(string prefix){
+            var content=(FrameworkElement)Content;var bitmap=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);
+            var visual=new DrawingVisual();
+            using(var dc=visual.RenderOpen()){
+                dc.DrawRectangle(Background,null,new Rect(0,0,ActualWidth,ActualHeight));
 
-            dc.DrawRectangle(new VisualBrush(content),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));
+                dc.DrawRectangle(new VisualBrush(content),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));
+            }
+            bitmap.Render(visual);var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(bitmap));
+            using(var file=File.Create(Path.Combine(folder,prefix+(Ui.En?"-en.png":"-ru.png"))))enc.Save(file);
         }
-        bitmap.Render(visual);var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(bitmap));
-        using(var file=File.Create(Path.Combine(folder,Ui.En?"preview-en.png":"preview-ru.png")))enc.Save(file);
+        Capture("preview");
+        // Offline UI fixture only. No network or installation is available in preview.
+        using(var example=new UpdateSession(_=>Task.FromResult(new ReleaseAsset(
+            new Version(ReleaseFeed.Current.Major,ReleaseFeed.Current.Minor,ReleaseFeed.Current.Build+1),
+            ReleaseFeed.Name,"",0)),(_,_,_)=>throw new InvalidOperationException())){
+            await example.Click();
+            PaintUpdates(example);UpdateLayout();Capture("update-preview");
+            PaintUpdates();UpdateLayout();
+        }
         Details(this,new RoutedEventArgs());
         await Task.Delay(500);
         var ic=(FrameworkElement)inspector!.Content;

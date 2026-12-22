@@ -15,7 +15,7 @@ using static EchiZAP.Ui;
 namespace EchiZAP;
 
 public sealed class App:Application {
-    internal static bool Smoke;
+    internal static bool Smoke,Updating,Paused;
     public override void Initialize(){RequestedThemeVariant=ThemeVariant.Dark;Styles.Add(new FluentTheme());}
     public override void OnFrameworkInitializationCompleted(){
         if(ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)desktop.MainWindow=new Dashboard();
@@ -25,6 +25,9 @@ public sealed class App:Application {
 internal sealed class Dashboard:Window {
     readonly Settings prefs=App.Smoke?new():Settings.Read();
     readonly Controller control;
+    readonly UpdateSession updates=new();
+    Button updateButton=null!,cancelUpdate=null!;
+    TextBlock updateHint=null!;
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
     readonly SupportLog log=SupportLog.Current;
     readonly TextBlock[] times=new TextBlock[3],notes=new TextBlock[3];
@@ -50,13 +53,23 @@ internal sealed class Dashboard:Window {
         Background=B("#211E2B"),BorderBrush=B("#393247"),BorderThickness=new Thickness(1)};
     readonly Bitmap portrait;
     public Dashboard(){
-        Title="EchiZAP";Width=810;Height=683;MinWidth=720;MinHeight=530;
+        Title="EchiZAP";Width=810;Height=735;MinWidth=720;MinHeight=530;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;Background=B("#13111B");
         using var img=typeof(App).Assembly.GetManifestResourceStream("Portrait.png")!;
         portrait=new Bitmap(img);En=prefs.English;
         control=new Controller(prefs);
         Build();
-        Closed+=(_,_)=>{timer.Stop();control.Dispose();log.Stop();portrait.Dispose();};
+        if(App.Updating){
+            if(!UpdateHandoff.Accept())Environment.Exit(1);
+            control.Running=!UpdateHandoff.Paused;
+            Paint();
+        }
+        updates.Configure(prefs.AutoCheck);
+        updates.Changed+=PaintUpdates;
+        updates.Message+=msg=>notice.Text=msg;
+        updates.Restart+=Close;
+        Closing+=(_,e)=>{if(updates.Installing&&updates.State!=UpdateState.Restarting)e.Cancel=true;};
+        Closed+=(_,_)=>{App.Paused=!control.Running;updates.Dispose();timer.Stop();control.Dispose();log.Stop();portrait.Dispose();};
         Opened+=async (_,_)=>{
             if(App.Smoke){
                 await Task.Delay(350);
@@ -69,8 +82,8 @@ internal sealed class Dashboard:Window {
             }
             if(!OperatingSystem.IsWindows())Directory.CreateDirectory(Options.Home,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
             log.On(prefs.Logging);log.Add(ActionKind.Start);
-            timer.Tick+=(_,_)=>{Paint();if(Environment.TickCount64>=next&&!control.Busy&&control.Running)_=Check();};
-            timer.Start();await Check();
+            timer.Tick+=(_,_)=>{updates.Tick();Paint();if(Environment.TickCount64>=next&&!control.Busy&&control.Running)_=Check();};
+            timer.Start();if(control.Running)await Check();
         };
     }
     void Build(){
@@ -82,7 +95,7 @@ internal sealed class Dashboard:Window {
         brand.Children.Add(new Border{Width=72,Height=72,CornerRadius=new CornerRadius(36),Padding=new Thickness(3),Background=gradient,
             Child=new Border{CornerRadius=new CornerRadius(33),Background=new ImageBrush(portrait){Stretch=Stretch.UniformToFill,AlignmentY=AlignmentY.Top}}});
         var title=Text("EchiZAP",28);title.FontWeight=FontWeight.Bold;title.Foreground=gradient;
-        brand.Children.Add(new StackPanel{VerticalAlignment=VerticalAlignment.Center,Children={title,Text("macOS   /   2.2.0     •     avgrain")}});
+        brand.Children.Add(new StackPanel{VerticalAlignment=VerticalAlignment.Center,Children={title,Text("macOS   /   "+SupportLog.Version+"     •     avgrain")}});
         var tools=Row();
         tools.Children.Add(Button(En?"RU":"EN",()=>{En=prefs.English=!En;Save();Build();}));
         tools.Children.Add(Button(L("Сохранить логи","Save logs"),()=>_=Export()));
@@ -119,11 +132,27 @@ internal sealed class Dashboard:Window {
             var box=new CheckBox{Content=text,IsChecked=value};
             box.Click+=(_,_)=>{apply(box.IsChecked==true);Save();control.Configure();Paint();};options.Children.Add(box);
         }
+        Option(L("Проверять GitHub при запуске и каждые 6 часов","Check GitHub at startup and every 6 hours"),prefs.AutoCheck,v=>{prefs.AutoCheck=v;updates.Configure(v);});
+        updateButton=Button("",()=>_=updates.Click());
+        updateHint=Text("",13,"#D6BCFF");
+        var updateActions=Row();
+        updateActions.Children.Add(updateButton);
+        updateActions.Children.Add(cancelUpdate=Button(L("Отмена","Cancel"),updates.Cancel));
+        options.Children.Add(Pair(updateHint,updateActions));
         Option(L("Записывать диагностику за 24 часа","Keep diagnostics for 24 hours"),prefs.Logging,v=>{prefs.Logging=v;log.On(v);});
         Option(L("Резерв Telegram из @ProxyMTProto · сторонние прокси видят ваш IP","Telegram fallback via @ProxyMTProto · third-party proxies see your IP"),prefs.Community,v=>prefs.Community=v);
         options.Children.Add(pool=Text(""));body.Children.Add(Card(options));
         body.Children.Add(notice=Text(L("Логи остаются на устройстве. ZIP можно отправить avgrain вручную.","Logs stay on this Mac. You can send the ZIP to avgrain manually."),13,"#D6BCFF"));
-        Paint();
+        PaintUpdates();Paint();
+    }
+    void PaintUpdates(){
+        cancelUpdate.IsVisible=updates.CanCancel;
+        updateButton.Content=updates.Label;
+        updateButton.IsEnabled=!updates.Busy;
+        updateButton.Background=B(updates.Available?"#B1EBD3":"#383045");
+        updateButton.Foreground=B(updates.Available?"#172922":"#F9F4FF");
+        updateHint.Text=updates.Detail;
+        updateHint.Foreground=B(updates.State==UpdateState.Error?"#FFAEBA":"#D6BCFF");
     }
     void Save(){try{prefs.Save();}catch{notice.Text=L("Ошибка сохранения настроек","Could not save settings");}}
     void Paint(){
@@ -152,7 +181,7 @@ internal sealed class Dashboard:Window {
     }
     async Task Launch(int i){
         try{
-            if(i==2)MacOS.Telegram(control.Tg!.Link);else await MacOS.Launch(i,control.Web!.PacUrl);
+            if(i==2)MacOS.Telegram(control.Tg!.Link);else await MacOS.Launch(i,control.Web!.PacUrl(i));
             notice.Text=i==2?L("Подтвердите локальный прокси в Telegram.","Confirm the local proxy in Telegram."):L("Приложение запущено. Проверьте соединение.","App launched. Check the connection.");
         }catch{notice.Text=L("Приложение не найдено или не открылось.","Application missing or failed to open.");}
     }

@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -13,12 +15,15 @@ internal static class DriverScopeTests {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl,CharSet=CharSet.Ansi)]
     delegate bool Evaluate(string filter,byte[] packet,uint length,byte[] address);
 
-    static bool Match(Evaluate eval,string filter,string ip,int remotePort,bool outgoing,bool udp,byte[]? payload=null){
+    static bool Match(Evaluate eval,string filter,string ip,int remotePort,bool outgoing,bool udp,byte[]? payload=null,bool syn=false,int adapter=7){
         var remote=IPAddress.Parse(ip).GetAddressBytes();
         bool v6=remote.Length==16;
         var local=IPAddress.Parse(v6?"2001:db8::1":"192.168.3.5").GetAddressBytes();
         int header=v6?40:20,transport=udp?8:20;
-        payload??=new byte[]{22,3,1,0,1,1};
+        if(payload==null){
+            payload=udp?new byte[1200]:new byte[]{22,3,1,0,1,1};
+            if(udp){payload[0]=0xc4;payload[4]=1;}
+        }
         var bytes=new byte[header+transport+payload.Length];
         void Put(int pos,int value)=>BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(pos),(ushort)value);
         bytes[0]=(byte)(v6?0x60:0x45);
@@ -30,30 +35,83 @@ internal static class DriverScopeTests {
         Put(header,outgoing?51826:remotePort);
         Put(header+2,outgoing?remotePort:51826);
         if(udp)Put(header+4,transport+payload.Length);
-        else{bytes[header+12]=0x50;bytes[header+13]=0x18;}
+        else{bytes[header+12]=0x50;bytes[header+13]=(byte)(syn?2:0x18);}
         payload.CopyTo(bytes,header+transport);
         var address=new byte[80]; // WINDIVERT_ADDRESS, NETWORK layer
+        BinaryPrimitives.WriteInt32LittleEndian(address.AsSpan(16),adapter);
         address[10]=(byte)((outgoing?2:0)|(v6?16:0));
         return eval(filter,bytes,(uint)bytes.Length,address);
+    }
+
+    static async Task<string> Generated(int[] modes){
+        string name="scope-"+Guid.NewGuid().ToString("N")+".txt";
+        string file=Path.Combine(Engine.Root,name);
+        try{
+            await Engine.Validate("--wf-save="+name+" "+Engine.Build(modes,7));
+            var filter=File.ReadAllText(file);
+            if(!filter.Contains(CaptureScope.Filter(modes,7)))throw new IOException("Missing Windows address filter");
+            return filter;
+        }finally{if(File.Exists(file))File.Delete(file);}
+    }
+
+    // Explicit diagnostic only. Never read the user's DNS cache or browser history.
+    // Ask the OS resolver for a fixed set of public names, then simulate traffic
+    // locally through the actual generated filter. No requests are sent to the sites.
+    internal static async Task AuditSites(TextWriter output){
+        var lib=NativeLibrary.Load(Path.Combine(Engine.Root,"WinDivert.dll"));
+        try{
+            var test=Marshal.GetDelegateForFunctionPointer<Evaluate>(NativeLibrary.GetExport(lib,"WinDivertHelperEvalFilter"));
+            string filter=await Generated(new[]{0,0,0});
+            using var timeout=new CancellationTokenSource(35000);
+            using var slots=new SemaphoreSlim(6);
+            async Task<(string host,IPAddress[] ips)> Resolve(string host){
+                try{
+                    await slots.WaitAsync(timeout.Token);
+                    try{return (host,await Dns.GetHostAddressesAsync(host+".",timeout.Token));}
+                    finally{slots.Release();}
+                }catch{return(host,Array.Empty<IPAddress>());}
+            }
+            var groups=new[]{
+                ("controls","avito.ru www.avito.ru m.avito.ru api.avito.ru www.avito.st 00.img.avito.st 01.img.avito.st 30.img.avito.st 90.img.avito.st "+
+                    "ozon.ru www.ozon.ru cdn1.ozone.ru wildberries.ru www.wildberries.ru ya.ru yandex.ru yastatic.net mc.yandex.ru mail.ru vk.com vk.ru gosuslugi.ru "+
+                    "www.gosuslugi.ru www.sberbank.ru www.tbank.ru www.vtb.ru www.rbc.ru kinopoisk.ru rutube.ru dzen.ru ok.ru habr.com"),
+                ("DNS and releases","dns.google cloudflare-dns.com dns.quad9.net dns.yandex.ru dns.adguard-dns.com github.com api.github.com release-assets.githubusercontent.com"),
+                ("shared","www.google.com accounts.google.com drive.google.com mail.google.com docs.google.com www.gstatic.com fonts.gstatic.com www.google-analytics.com www.googleapis.com"),
+                ("services","discord.com gateway.discord.gg cdn.discordapp.com media.discordapp.net discord.gg discordapp.com www.youtube.com youtube.com youtubei.googleapis.com i.ytimg.com yt3.ggpht.com redirector.googlevideo.com web.telegram.org telegram.org t.me kws2.web.telegram.org")
+            };
+            output.WriteLine("DNS + driver candidates only. A candidate still requires a matching app and hostname or protocol.");
+            foreach(var (group,names) in groups){
+                int total=0,candidates=0,unresolved=0;
+                foreach(var (host,ips) in await Task.WhenAll(names.Split(' ').Select(Resolve))){
+                    int hits=0;
+                    foreach(var ip in ips.Distinct()){
+                        string addr=ip.ToString();
+                        total++;
+                        if(Match(test,filter,addr,443,true,false)||Match(test,filter,addr,443,true,true)||
+                            Match(test,filter,addr,443,true,false,Array.Empty<byte>(),true))hits++;
+                        foreach(int port in new[]{53,853,5353,5355})foreach(bool udp in new[]{true,false})
+                            if(Match(test,filter,addr,port,true,udp))throw new IOException("DNS filter overlap");
+                    }
+                    if(ips.Length==0)unresolved++;
+                    candidates+=hits;
+                    output.WriteLine(host+(ips.Length==0?" unresolved":$" {hits}/{ips.Distinct().Count()} candidate addresses"));
+                }
+                output.WriteLine($"TOTAL {group} | candidates {candidates}/{total} | unresolved {unresolved}");
+            }
+        }finally{NativeLibrary.Free(lib);}
     }
 
     internal static async Task Run(Action<bool,string> check){
         var lib=NativeLibrary.Load(Path.Combine(Engine.Root,"WinDivert.dll"));
         try{
             var eval=Marshal.GetDelegateForFunctionPointer<Evaluate>(NativeLibrary.GetExport(lib,"WinDivertHelperEvalFilter"));
-            int samples=0;
+            int samples=0,expanded=0,split=0,otherAdapter=0;
             for(int mask=1;mask<=7;mask++){
                 bool dc=(mask&1)!=0,yt=(mask&2)!=0,tg=(mask&4)!=0;
                 int[] modes={dc?0:-1,yt?0:-1,tg?0:-1};
-                string name="scope-"+Guid.NewGuid().ToString("N")+".txt";
-                string file=Path.Combine(Engine.Root,name),filter;
-                try{
-                    await Engine.Validate("--wf-save="+name+" "+Engine.Build(modes));
-                    filter=File.ReadAllText(file);
-                }finally{if(File.Exists(file))File.Delete(file);}
-                if(!filter.Contains(CaptureScope.Filter(modes)))throw new IOException("Missing Windows address filter");
-                void Expect(string ip,int port,bool outgoing,bool udp,bool expected,byte[]? data=null){
-                    if(Match(eval,filter,ip,port,outgoing,udp,data)!=expected)
+                string filter=await Generated(modes);
+                void Expect(string ip,int port,bool outgoing,bool udp,bool expected,byte[]? data=null,bool syn=false){
+                    if(Match(eval,filter,ip,port,outgoing,udp,data,syn)!=expected)
                         throw new IOException($"Filter mismatch #{mask}: {ip} port {port} outgoing={outgoing} udp={udp} expected={expected}");
                     samples++;
                 }
@@ -64,11 +122,11 @@ internal static class DriverScopeTests {
                             "176.114.120.24","130.117.76.67","185.73.194.82","77.88.55.242",
                             "93.184.216.34","104.16.0.1","192.168.1.1","2a02:6b8::2:242","2001:db8::7"})
                             Expect(ip,443,outgoing,udp,false);
-                        Expect("162.159.135.232",443,outgoing,udp,dc);
-                        Expect("142.251.155.17",443,outgoing,udp,yt);
-                        Expect("2a00:1450:4001::1",443,outgoing,udp,yt);
-                        Expect("149.154.167.99",443,outgoing,udp,tg);
-                        Expect("2001:b28:f23d::123",443,outgoing,udp,tg);
+                        Expect("162.159.135.232",443,outgoing,udp,outgoing&&dc);
+                        Expect("142.251.155.17",443,outgoing,udp,outgoing&&yt);
+                        Expect("2a00:1450:4001::1",443,outgoing,udp,outgoing&&yt);
+                        Expect("149.154.167.99",443,outgoing,udp,outgoing&&tg);
+                        Expect("2001:b28:f23d::123",443,outgoing,udp,outgoing&&tg);
                     }
                 }
                 foreach(int port in new[]{80,8888,8443,2053,2083,2087,2096}){
@@ -81,14 +139,66 @@ internal static class DriverScopeTests {
                 BinaryPrimitives.WriteUInt32BigEndian(stun.AsSpan(4),0x2112a442);
                 foreach(int port in new[]{19294,19344,50000,50100}){
                     Expect("203.0.113.8",port,true,true,dc,discovery);
-                    Expect("203.0.113.8",port,true,true,dc,stun);
+                    Expect("203.0.113.8",port,true,true,false,stun);
                     Expect("203.0.113.8",port,true,true,false,new byte[74]);
                     Expect("203.0.113.8",port,false,true,false,discovery);
                 }
                 Expect("203.0.113.8",443,true,true,false,stun);
+                int before=samples;
+                byte[] quic2=new byte[1200];
+                quic2[0]=0xdf;BinaryPrimitives.WriteUInt32BigEndian(quic2.AsSpan(1),0x6b3343cf);
+                foreach(var (ip,enabled) in new[]{("162.159.135.232",dc),("142.251.155.17",yt),("2a00:1450:4001::1",yt),
+                    ("149.154.167.99",tg),("2001:b28:f23d::123",tg)}){
+                    Expect(ip,443,true,false,enabled,Array.Empty<byte>(),true);
+                    Expect(ip,443,false,false,false,Array.Empty<byte>(),true);
+                    Expect(ip,443,true,false,false,Array.Empty<byte>());
+                    Expect(ip,443,true,false,false,new byte[]{23,3,3,0,2,1,2});
+                    Expect(ip,443,true,true,false,new byte[1200]);
+                    Expect(ip,443,true,true,enabled,quic2);
+                    Expect(ip,443,false,true,false,quic2);
+                    Expect(ip,443,true,true,false,quic2[..100]);
+                    Expect(ip,443,true,false,enabled,new byte[64]);
+                    foreach(bool udp in new[]{true,false}){
+                        if(Match(eval,filter,ip,443,true,udp,adapter:8))throw new IOException("Unexpected capture on another adapter");
+                        otherAdapter++;
+                    }
+                    int start=samples;
+                    foreach(byte type in new byte[]{20,21,23}){
+                        var encrypted=new byte[64];encrypted[0]=type;encrypted[1]=3;encrypted[2]=3;
+                        Expect(ip,443,true,false,false,encrypted);
+                    }
+                    var first=new byte[1320];first[0]=22;first[1]=3;first[2]=1;first[3]=7;first[4]=12;first[5]=1;
+                    var tail=new byte[489];tail[0]=48;tail[1]=167;
+                    Expect(ip,443,true,false,enabled,first);
+                    Expect(ip,443,true,false,enabled,tail);
+                    Expect(ip,443,false,false,false,tail);
+                    split+=samples-start;samples=start;
+                    foreach(int port in new[]{53,853,5353,5355,784,8853}){
+                        Expect(ip,port,true,true,false);
+                        Expect(ip,port,true,false,false);
+                        Expect(ip,port,false,true,false);
+                        Expect(ip,port,false,false,false);
+                    }
+                }
+                foreach(string ip in new[]{"1.1.1.1","8.8.8.8","8.8.4.4","9.9.9.9","77.88.8.8","77.88.8.1",
+                    "2001:4860:4860::8888","2001:4860:4860::8844","2606:4700:4700::1111","127.0.0.1","::1",
+                    "176.114.122.24","87.240.137.164","185.73.193.68","192.168.3.1","172.19.0.2"}){
+                    Expect(ip,443,true,false,false);
+                    Expect(ip,443,true,true,false);
+                    Expect(ip,443,true,false,false,Array.Empty<byte>(),true);
+                }
+                if(Match(eval,filter,"203.0.113.8",50000,true,true,discovery,adapter:8))throw new IOException("Voice captured on wrong interface");
+                otherAdapter++;
+                discovery[69]=1;
+                Expect("203.0.113.8",50000,true,true,false,discovery);
+                expanded+=samples-before;
+                samples=before;
                 check(true,$"driver scope mask {mask} and disabled services");
             }
             check(true,$"{samples} synthetic IPv4/IPv6 packet decisions");
+            check(true,$"{expanded} extra DNS, DoH, TLS, QUIC, UDP and direction decisions");
+            check(true,$"{split} split handshake and encrypted record decisions");
+            check(true,$"{otherAdapter} exclusions on other adapters");
         }finally{NativeLibrary.Free(lib);}
     }
 }

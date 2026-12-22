@@ -72,18 +72,19 @@ public partial class Shell {
         inspector?.Close();
         Localize();
         if(show)Details(sender,e);
-        nextVpn=default;ReadVpn();UpdateRates();voice.Read();Paint();Request();
+        nextVpn=default;ReadVpn();UpdateRates();voice.Read();Paint();
     }
     void Localize(){
         localizing=true;
         try{
+            PaintUpdates();
             PrefsButton.ToolTip=Ui.L("Настройки","Settings");
             System.Windows.Automation.AutomationProperties.SetName(PrefsButton,PrefsButton.ToolTip.ToString());
             tray.ContextMenuStrip!.Items[3].Text=Ui.L("Настройки","Settings");
             Locale.Content=Ui.En?"RU":"EN";Locale.ToolTip=Ui.En?"Русский":"English";
             UiLabel0.Text=Ui.L("последняя проверка","last checked");
             UiLabel1.Text=Ui.L("Сервисы","Services");
-            UiLabel2.Text=Ui.L("Время нового подключения · два адреса на сервис","New connection times · two endpoints per service");
+            UiLabel2.Text=Ui.L("Время нового подключения · до трёх адресов","New connection times · up to three endpoints");
             UiLabel3.Text=Ui.L("События","Events");
             UiLabel4.Text=Ui.L("За этот сеанс","Current session");
             UiLabel5.Text=Ui.L("Закрытие окна сворачивает программу в трей","Closing this window minimizes to the system tray");
@@ -97,7 +98,6 @@ public partial class Shell {
             menu[5].Text=Ui.L("Остановить и выйти","Stop and exit");
             foreach(var c in cards)c.Localize();
             raceText=Ui.L("Подготовка профилей","Preparing profiles");
-            nextRace=default;
         }finally{localizing=false;}
     }
 }

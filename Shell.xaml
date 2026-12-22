@@ -24,7 +24,7 @@
  </Style>
  </Window.Resources>
  <ScrollViewer Background="#111016" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
- <StackPanel Margin="24,20,24,18">
+ <StackPanel Margin="24,20,24,12">
   <Border CornerRadius="21" BorderThickness="1" BorderBrush="#463C59" Padding="16,13">
    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0.65">
     <GradientStop Color="#483556" Offset="0"/><GradientStop Color="#251F33" Offset="0.43"/><GradientStop Color="#152328" Offset="1"/>
@@ -58,6 +58,16 @@
     </Grid>
    </Grid>
   </Border>
+  <Border x:Name="UpdateNotice" Visibility="Collapsed" CornerRadius="12" Background="#263739" Padding="16,8" Margin="0,12,0,0">
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <TextBlock Name="UpdateHint" TextWrapping="Wrap" Foreground="#CBF6E6" FontSize="13" Margin="0,0,12,0"/>
+    <StackPanel Grid.Column="1" Orientation="Horizontal">
+     <Button Name="InstallButton" Click="UpdateClick" Background="#B1EBD3" Foreground="#172922" FontWeight="SemiBold"/>
+     <Button Name="CancelDownload" Click="CancelUpdate" Margin="8,0,0,0"/>
+    </StackPanel>
+   </Grid>
+  </Border>
   <Grid Margin="0,15,0,10">
     <TextBlock x:Name="UiLabel1" Text="Сервисы" FontSize="18" FontWeight="SemiBold"/>
     <TextBlock Foreground="{StaticResource dim}" FontSize="13" HorizontalAlignment="Right" x:Name="UiLabel2" Text="Новые подключения используют лучший проверенный профиль"/>
@@ -76,7 +86,12 @@
   </Border>
   <Grid Margin="0,6,0,8"><TextBlock x:Name="UiLabel3" Text="События" FontSize="17" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><TextBlock x:Name="UiLabel4" FontSize="12" Foreground="{StaticResource dim}" Margin="0,0,12,0"/><Button x:Name="SaveLogs" Click="ExportLogs" Content="Сохранить логи" Padding="14,6" Background="#493966" FontSize="13"/></StackPanel></Grid>
   <Border CornerRadius="11" Background="#1C1923" Padding="14,9" Height="93"><ScrollViewer x:Name="History" VerticalScrollBarVisibility="Hidden" CanContentScroll="False"><StackPanel x:Name="Events"/></ScrollViewer></Border>
-  <Grid Margin="0,14,0,0"><TextBlock Foreground="{StaticResource dim}" FontSize="12" x:Name="UiLabel5" Text="Запуск вручную   ·   Закрытие окна сворачивает в трей"/><TextBlock Foreground="{StaticResource dim}" FontSize="12" HorizontalAlignment="Right" Text="avgrain   ·   EchiZAP 2.2.1   ·   Zapret2 1.0.9"/></Grid>
+  <Grid Margin="0,10,0,0">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <TextBlock Foreground="{StaticResource dim}" FontSize="12" x:Name="UiLabel5" TextWrapping="Wrap" Margin="0,0,8,0"/>
+   <TextBlock Grid.Column="1" Name="VersionText" Foreground="{StaticResource dim}" FontSize="12" Margin="0,0,12,0"/>
+   <Button Grid.Column="2" x:Name="UpdateButton" Click="UpdateClick" Padding="12,6" FontSize="12" Background="#382E49"/>
+  </Grid>
  </StackPanel>
  </ScrollViewer>
 </Window>

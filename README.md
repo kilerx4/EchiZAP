@@ -1,6 +1,6 @@
 # EchiZAP
 
-**[What’s new](CHANGELOG.md) · [English guide](#windows) · [Русская инструкция](README.ru.md) · [Test results](TESTS.md)**
+**[What’s new](CHANGELOG.md) · [Update](#in-app-updates) · [English guide](#windows) · [Русская инструкция](README.ru.md) · [Test results](TESTS.md)**
 
 Maintained by **avgrain** · English and Russian UI
 
@@ -8,9 +8,19 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.2.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
-| macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.2.0) | Local HTTPS relay for launched apps and Telegram Desktop |
-| macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.2.0) | Same features as the Apple Silicon build |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.3.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
+| macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Local HTTPS relay for launched apps and Telegram Desktop |
+| macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Same features as the Apple Silicon build |
+
+## In-app updates
+
+**Upgrading from 2.2.x or earlier?** Download 2.3.0 once using the links above. Quit the old app and replace the EXE or the app bundle. Keep the existing data folder. Later versions can be installed from the app.
+
+EchiZAP checks the [GitHub releases](https://github.com/kilerx4/EchiZAP/releases) shortly after launch and every six hours while open, including while paused. Disable automatic checks in Settings on Windows or in the Mac window. You can still **Check for updates** manually. On Windows this command is also in the tray menu.
+
+**Update to …** downloads the selected version and restarts the app. Finish any calls first. You can cancel the download. The updater checks the platform, release tag, asset name, file size and GitHub SHA-256. It checks the Windows file version or the Mac bundle identity, version and ad-hoc signature. It asks the new process to construct its window before the old one releases its connections. A failed launch check triggers rollback. Settings and the paused state carry over.
+
+The downloader trusts GitHub over HTTPS and the maintainers of this repository. A digest from GitHub checks the file against the release. It does not establish an independent publisher identity. Automatic checks send requests to GitHub without your logs, credentials or profile history. The app needs write access to its folder. On Mac, install in Applications or ~/Applications before updating. If a folder is read-only or launch is blocked, quit and use the download links above.
 
 ## Windows
 
@@ -22,15 +32,17 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 ### Which traffic is handled?
 
-Starting with Windows 2.2.1 the driver first checks the active services’ network ranges and ports. The process and host rules still apply inside the engine. Discord voice discovery and STUN use separate UDP rules. Other networks skip the driver’s interception path. This avoids delays on unrelated sites such as Avito.
+In 2.3.0 the Windows driver first checks the selected Ethernet or Wi-Fi interface, enabled services’ networks, direction, ports and packet types. Other interfaces, including a separate Happ tunnel, are excluded. If the physical adapter disappears, filtering stops. Incoming downloads, ordinary ACKs, DNS ports, standard encrypted TLS record headers and generic STUN stay out. Discord voice setup uses a separate discovery signature. Switching a service off removes its network and engine rules. Changing a strategy keeps the engine running.
 
-Shared CDN addresses can serve unrelated hosts too. A new endpoint outside the bundled address ranges goes directly to the network. A service enable or disable action rebuilds the capture filter. Automatic strategy changes within the same selection keep the engine running.
+The Windows browser uses its normal profile. There is no system PAC, DNS override, hosts edit or global proxy. A shared IP can serve both YouTube and other Google sites. The driver may see connection setup and outgoing segments without their own TLS header. The engine requires an allowed process and a matching domain before it applies a web strategy. A missing or unrelated name passes unchanged. The lists are [Discord](Engine/hosts.txt), [YouTube](Engine/youtube.txt) and [Telegram web](Engine/tgweb.txt). The native Telegram rule also requires Telegram.exe, a [Telegram address](Engine/telegram.txt) and a matching transport. The local Telegram relay handles Telegram traffic only.
+
+To inspect the boundary, run **EchiZAP.exe --check-sites** on Windows. The command resolves a fixed list of public names with the system resolver, then evaluates sample packets locally using the bundled WinDivert filter. See %LOCALAPPDATA%\EchiZAP\sites-test.log. A candidate address alone does not mean a profile was applied. This diagnostic is opt-in. The app does not read your browsing history.
 
 ### How to read the results
 
 **Rankings and history** shows the last 24 hours. The engine can test 32 HTTPS profiles per service and track nine Discord UDP profiles during actual calls. Checks use separate sockets. Unconfirmed probes stay out of scoring. Auto weighs recent latency, failures, variability and sample count. Manual HTTPS choices remain fixed.
 
-The displayed time is the slower of two fresh connections, including TLS and the service response. Discord checks the API and WebSocket gateway. YouTube checks a 204 endpoint and a Googlevideo TLS endpoint. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples five Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter with system DNS.
+The displayed time uses the slowest new connection, including TLS and the service response. Discord checks the API and WebSocket gateway. YouTube checks its 204 endpoint, API host and Googlevideo. The card shows the slower of the first two alongside the CDN result. It also indicates a recent Googlevideo handshake without measuring incoming downloads. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples five Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter with system DNS.
 
 Switches apply to new connections. Working connections keep their previous route. Network outages, a process restart or a broken stream can still require reconnection.
 
@@ -38,7 +50,7 @@ Switches apply to new connections. Working connections keep their previous route
 
 1. Choose **osx-arm64** for Apple Silicon or **osx-x64** for Intel. Verify the SHA-256 digest, open the disk image and drag EchiZAP to **Applications**. Launch the copy in Applications. The app is ad-hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/102445) if macOS blocks it.
 2. Quit Discord completely with Command-Q. Click **Open** on the Discord card to launch it with a local proxy configuration. Use **Open** on YouTube to launch a separate profile in Chrome, Brave, Edge or Chromium. Install one of those browsers first. Safari and apps that ignore launch arguments are outside this flow.
-3. Leave **Auto** enabled. A loopback proxy on port 17843 accepts HTTPS CONNECT for listed Discord and YouTube hosts. The client handles TLS. The proxy uses ten transmission patterns and tests alternatives separately. Other hosts use the normal connection. Discord voice UDP stays direct. This preview does not run WinDivert. Network filtering varies by provider. A successful probe alone cannot verify app traffic.
+3. Leave **Auto** enabled. A loopback proxy on port 17843 accepts HTTPS CONNECT for listed Discord and YouTube hosts. The client handles TLS. The proxy uses ten transmission patterns and tests alternatives separately. Separate PAC rules are used for each launched app. CONNECT and the TLS name must agree before the relay opens an upstream connection. Other hosts use the normal connection. Discord voice UDP stays direct. This preview does not run WinDivert. Network filtering varies by provider. A successful probe alone cannot verify app traffic.
 4. Follow the Telegram instructions below. Minimize the window to keep the app running. For automatic startup, add EchiZAP to Login Items in macOS System Settings.
 
 ## Telegram Desktop
@@ -63,9 +75,9 @@ Failed nodes leave rotation. A success resets the failure counter. Removal requi
 
 The ZIP contains a summary and a CSV of up to 24 hours of UTC events. The export accepts predefined event codes, timestamps and numeric measurements. It excludes message content, audio, IP addresses, account names, proxy links and secrets. Nothing is uploaded automatically. Background logging is enabled by default. Turning it off stops new events. Older records can remain until rotation. Share only the exported ZIP.
 
-## Updates and removal
+## Storage and removal
 
-Quit the old app and replace it with the new release. Keep your data directory private. Windows uses %LOCALAPPDATA%\EchiZAP with DPAPI for relay credentials and %ProgramFiles%\EchiZAP\engine-210 for engine files. Mac stores data in ~/Library/Application Support/EchiZAP with owner-only permissions for key files. The browser profile there may contain browsing data.
+Keep your data directory private. Windows uses %LOCALAPPDATA%\EchiZAP with DPAPI for relay credentials and %ProgramFiles%\EchiZAP\engine-230 for engine files. Mac stores data in ~/Library/Application Support/EchiZAP with owner-only permissions for key files. The browser profile there may contain browsing data.
 
 Before uninstalling, disable startup and the local Telegram proxy. Close apps launched through EchiZAP, quit EchiZAP and remove its files. Back up any browser profile data you need.
 

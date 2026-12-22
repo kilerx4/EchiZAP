@@ -34,8 +34,14 @@ internal record Wire(string Name,int Index,IPAddress Address)
     public int Candidate {get;init;}=-1;
     public System.Collections.Concurrent.ConcurrentBag<int> Ports {get;init;}=new();
     public async Task<Socket> Dial(string host,int port,CancellationToken cancel){
-        var ips=IPAddress.TryParse(host,out var ip)?new[]{ip}:await Dns.GetHostAddressesAsync(host,AddressFamily.InterNetwork,cancel);
-        foreach(var adr in ips.Take(2)){
+        var ips=IPAddress.TryParse(host,out var ip)?new[]{ip}:await Dns.GetHostAddressesAsync(host.TrimEnd('.')+".",AddressFamily.InterNetwork,cancel);
+        if(!IPAddress.TryParse(host,out _)&&!ips.All(PublicNode.Public))throw new IOException("Non-public address");
+        ips=ips.Distinct().Take(2).ToArray();
+        if(ips.Length==0)throw new IOException(Ui.L("Нет IPv4","No IPv4"));
+        // Race only TCP establishment on multi-address service probes. The client
+        // sends exactly one TLS handshake and one request, on the winning socket.
+        async Task<Socket> Connect(int addrIndex,CancellationToken token){
+            var adr=ips[addrIndex];
             var sock=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp){NoDelay=true};
             try{
                 if(OperatingSystem.IsWindows())sock.SetSocketOption(SocketOptionLevel.IP,(SocketOptionName)31,IPAddress.HostToNetworkOrder(Index));
@@ -46,24 +52,34 @@ internal record Wire(string Name,int Index,IPAddress Address)
                         catch(SocketException)when(i<18){}
                     }
                 }
-                if(Candidate>=0)Ports.Add(((IPEndPoint)sock.LocalEndPoint!).Port);
-                await sock.ConnectAsync(adr,port,cancel);
+                await sock.ConnectAsync(adr,port,token);
                 if(((IPEndPoint)sock.LocalEndPoint!).Address.Equals(Address))return sock;
                 throw new IOException(Ui.L("Другой маршрут","Route changed"));
-            }catch(SocketException){sock.Dispose();if(adr.Equals(ips[^1]))throw;}
-             catch{sock.Dispose();throw;}
+            }catch{sock.Dispose();throw;}
         }
-        throw new IOException(Ui.L("Нет IPv4","No IPv4"));
+        Socket socket;
+        if(Candidate>=0&&ips.Length>1){
+            socket=await Connector.First(new[]{0,1},350,Connect,cancel);
+        }else{
+            try{socket=await Connect(0,cancel);}
+            catch(SocketException)when(ips.Length>1){socket=await Connect(1,cancel);}
+        }
+        if(Candidate>=0)Ports.Add(((IPEndPoint)socket.LocalEndPoint!).Port);
+        return socket;
     }
 }
 internal record Sample(int Ms,string Error=""){
     public bool Ok=>Ms>=0;
-    public string Label=>Ok?Ms+Ui.L(" мс"," ms"):Error;
+    public string Label=>Ok?Ms+Ui.L(" мс"," ms"):Error switch{
+        "timeout" or "таймаут"=>Ui.L("таймаут","timeout"),"нет связи" or "offline"=>Ui.L("нет связи","offline"),
+        "no TCP" or "нет TCP"=>Ui.L("нет TCP","no TCP"),"нет ответа" or "no response"=>Ui.L("нет ответа","no response"),
+        "ответ API" or "API response"=>Ui.L("ответ API","API response"),_=>Error
+    };
 }
 internal record Report(Sample Front,Sample Data,string First,string Second,bool Verified=true){
     public bool Ok=>Front.Ok && Data.Ok;
     public int Ms=>Ok?Math.Max(Front.Ms,Data.Ms):-1;
-    public string Detail=>First+"  "+Front.Label+"    ·    "+Second+"  "+Data.Label;
+    public string Detail=>First+"  "+Front.Label+"    ·    "+(Second is "Шлюз" or "Gateway"?Ui.L("Шлюз","Gateway"):Second)+"  "+Data.Label;
 }
 internal static class Probes{
     static async Task<Sample> Check(Wire wire,string url){
@@ -92,7 +108,10 @@ internal static class Probes{
                 using var res=await client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,cts.Token);
                 int status=(int)res.StatusCode;
                 if(ws && status!=101)return new(-1,"WS "+status);
-                if(status>=400 && !(url.Contains("googlevideo.com") && status is 404 or 403))
+                // GET on the YouTube API root can validly return 405. A verified TLS
+                // reply is enough here. Do not send API keys or personal requests.
+                if(status>=400 && !(url=="https://redirector.googlevideo.com/"&&status is 404 or 403)
+                    && !(url=="https://youtubei.googleapis.com/"&&status is 404 or 405))
                     return new(-1,"HTTP "+status);
                 if(url.EndsWith("generate_204") && status!=204)return new(-1,"HTTP "+status);
                 if(url.EndsWith("/gateway")){
@@ -113,13 +132,18 @@ internal static class Probes{
         var w=wire with{Candidate=id,Ports=new()};
         var report=await Measure(svc,w);
         await Task.Delay(65);
-        return report with{Verified=w.Ports.Distinct().Count(p=>Engine.Seen(p,before))>=2};
+        return report with{Verified=w.Ports.Distinct().Count(p=>Engine.Seen(p,before))>=(svc==1?3:2)};
     }
 #endif
     public static async Task<Report> Measure(int svc,Wire wire){
+        if(svc==1){
+            var checks=await Task.WhenAll(Check(wire,"https://www.youtube.com/generate_204"),Check(wire,"https://redirector.googlevideo.com/"),Check(wire,"https://youtubei.googleapis.com/"));
+            // Keep the limiting front-end result visible and the existing CDN column.
+            bool api=checks[0].Ok&&(!checks[2].Ok||checks[2].Ms>=checks[0].Ms);
+            return new(api?checks[2]:checks[0],checks[1],api?"YT API":"YouTube","CDN • TLS");
+        }
         var pair=svc switch{
            0=>("https://discord.com/api/v10/gateway","https://gateway.discord.gg/?v=10&encoding=json","API",Ui.L("Шлюз","Gateway")),
-           1=>("https://www.youtube.com/generate_204","https://redirector.googlevideo.com/","YouTube","CDN • TLS"),
            _=>("https://web.telegram.org/","tcp:149.154.167.50","Web",Ui.L("ЦОД • TCP","DC • TCP"))
         };
         var s=await Task.WhenAll(Check(wire,pair.Item1),Check(wire,pair.Item2));

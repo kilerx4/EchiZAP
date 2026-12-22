@@ -13,12 +13,18 @@ namespace EchiZAP;
 static class MacTests {
     public static async Task Run(){
         void Assert(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("OK "+name);}
+        await UpdateTests.Run(Assert);
         using var relay=new Relay(new Wire("test",1,IPAddress.Loopback));
         Assert(Relay.Service("discord.com")==0&&Relay.Service("gateway.discord.gg")==0&&Relay.Service("r1.googlevideo.com")==1,"domain lists");
         Assert(new[]{"otherdiscord.com","discord.com.evil","127.0.0.1","bad..youtube.com","username@discord.com"}.All(x=>Relay.Service(x)<0),"host boundaries");
         using var http=new HttpClient(new SocketsHttpHandler{UseProxy=false});
-        var pac=await http.GetStringAsync(relay.PacUrl);
+        var pac=await http.GetStringAsync(relay.PacUrl(0));
         Assert(pac.Contains("PROXY 127.0.0.1:"+relay.Port)&&pac.Contains("DIRECT"),"PAC over loopback");
+        var youtube=await http.GetStringAsync(relay.PacUrl(1));
+        Assert(pac.Contains("discord.com")&&!pac.Contains("youtube.com")&&youtube.Contains("youtube.com")&&!youtube.Contains("discord.com"),"separate service PACs");
+        Assert(!youtube.Contains("dnsResolve")&&!youtube.Contains("google.com'")&&!youtube.Contains("googleapis.com'||dnsDomainIs(h,'.googleapis.com')"),"no DNS lookups or global Google wildcard");
+        Assert(new[]{"www.avito.ru","www.googleapis.com","google.com","googleusercontent.com","dns.google","github.com","app.youtube.com.evil","t.me"}.All(x=>Relay.Service(x)<0),"shared-CDN and local services outside PAC");
+        Assert(!Relay.MatchesHost(Array.Empty<byte>(),"discord.com"),"reject truncated ClientHello");
         using var client=new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback,relay.Port);
         await client.GetStream().WriteAsync("CONNECT localhost:443 HTTP/1.1\r\n\r\n"u8.ToArray());
@@ -42,6 +48,20 @@ static class MacTests {
         using var target=new TcpListener(IPAddress.Loopback,0);
         target.Start();
         using var relay=new Relay((IPEndPoint)target.LocalEndpoint);
+        // A permitted CONNECT host must not relay another SNI on a shared IP.
+        using(var mismatch=new TcpClient()){
+            await mismatch.ConnectAsync(IPAddress.Loopback,relay.Port,ct);
+            var conn=mismatch.GetStream();
+            await conn.WriteAsync("CONNECT discord.com:443 HTTP/1.1\r\n\r\n"u8.ToArray(),ct);
+            await conn.ReadExactlyAsync(new byte["HTTP/1.1 200 Connection Established\r\n\r\n"u8.Length],ct);
+            using var foreign=new SslStream(conn);
+            try{
+                await foreign.AuthenticateAsClientAsync(new SslClientAuthenticationOptions{TargetHost="www.avito.ru"},ct);
+                throw new Exception("Mismatched TLS host accepted");
+            }catch(System.IO.IOException){}catch(System.Security.Authentication.AuthenticationException){}
+            if(target.Pending())throw new Exception("Connected before SNI validation");
+            Console.WriteLine("OK reject mismatched CONNECT and TLS names before dialing upstream");
+        }
         async Task Serve(){
             using var local=await target.AcceptTcpClientAsync(ct);
             using var ssl=new SslStream(local.GetStream());

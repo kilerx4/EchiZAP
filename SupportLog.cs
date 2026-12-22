@@ -14,7 +14,7 @@ namespace EchiZAP;
 // Closed schema. No URLs, adapter names, IPs, user identifiers, free text or exception messages.
 internal enum Area { App, Discord, YouTube, Telegram, Voice, Engine }
 internal enum ActionKind { Start, Exit, Pause, Resume, Network, Mode, Probe, Candidate, Switch, VoiceStats,
-    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool }
+    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool, Update }
 internal enum Outcome { Ok, Failed, Slow, Unverified, Timeout, Dns, Tls, Tcp, Http, WebSocket, NoReply, NoNetwork,
     Auto, Manual, Off, Backup, Faster, Waiting, Connected, Receiving, Stalled, Split, Direct, Tunnel, Unknown,
     Access, Storage, Busy, Cancelled, Partial }

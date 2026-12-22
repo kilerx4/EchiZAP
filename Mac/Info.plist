@@ -8,8 +8,8 @@
   <key>CFBundleExecutable</key><string>EchiZAP.Mac</string>
   <key>CFBundleIconFile</key><string>EchiZAP.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>2.2.0</string>
-  <key>CFBundleShortVersionString</key><string>2.2.0</string>
+  <key>CFBundleVersion</key><string>2.3.0</string>
+  <key>CFBundleShortVersionString</key><string>2.3.0</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSDesktopFolderUsageDescription</key><string>Save the diagnostics ZIP when you choose Save logs.</string>

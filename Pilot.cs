@@ -14,7 +14,7 @@ public partial class Shell{
     internal int Selected(int service)=>cards[service].Rule.Effective;
     internal string Quality=>voice.Quality;
     internal int Module=>engine.Pid;
-    internal string YtLabel=>rateText==""?Ui.L("Ожидание трафика Googlevideo","Waiting for Googlevideo traffic"):rateText;
+    internal string YtLabel=>rateText==""?Ui.L("YouTube и Googlevideo · по домену","YouTube & Googlevideo · by domain"):rateText;
     internal string TgMedia=>mediaText+(tg==null?"":Ui.L($"   ·   Резерв использован {tg.Hits} раз",$"   ·   Warm connections used {tg.Hits} times"));
     internal int TelegramPriority(int group)=>tg?.Preferred(dc[group-3])??-1;
     internal string WireLabel=>wire?.Name??Ui.L("Нет сети","No network");
@@ -76,10 +76,9 @@ public partial class Shell{
         book.Record(msg);Event(msg,Card.Amber);Notify(msg);
     }
     void UpdateRates(){
-        var v=Engine.Rate.Split(' ');
-        rateText="";
-        if(v.Length==2&&long.TryParse(v[0],out long time)&&Ranking.Now-time<7&&long.TryParse(v[1],out long size)&&size>0)
-            rateText=Ui.L($"Googlevideo  ·  {size*8/1e6:F2} Мбит/с за 1 с",$"Googlevideo  ·  {size*8/1e6:F2} Mbps over 1 s");
+        long seen=System.Threading.Interlocked.Read(ref Engine.VideoAt);
+        rateText=seen>0&&Environment.TickCount64-seen<30000?
+            Ui.L("Googlevideo  ·  новое подключение","Googlevideo  ·  new connection"):"";
         if(tg==null){mediaText=Ui.L("Локальный прокси выключен","Local proxy off");return;}
         long now=Environment.TickCount64;
         long bytes=System.Threading.Interlocked.Read(ref tg.MediaBytes);

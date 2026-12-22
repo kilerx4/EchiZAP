@@ -13,7 +13,7 @@ namespace EchiZAP;
 
 internal sealed class Engine : IDisposable
 {
-    internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"EchiZAP","engine-210");
+    internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"EchiZAP","engine-230");
     static readonly string Exe=Path.Combine(Root,"winws2.exe");
     Process? proc;
     IntPtr job;
@@ -63,27 +63,32 @@ internal sealed class Engine : IDisposable
         string tmp=path+".new";File.WriteAllText(tmp,data);
         for(int i=0;;i++)try{File.Move(tmp,path,true);return;}catch(IOException)when(i<10){Thread.Sleep(6);}
     }
-    public static string Build(int[] active){
-        if(active.All(n=>n<0))return "";
+    public static string Build(int[] active,int adapter){
+        if(adapter<=0||active.All(n=>n<0))return "";
         var parts=new List<string>();
-        const string global="--wf-tcp-out=80,443,8888,2053,2083,2087,2096,8443 --wf-udp-out=443,19294-19344,50000-50100 --wf-tcp-in=443 --wf-udp-in=443 --lua-init=@zapret-lib.lua --lua-init=@zapret-antidpi.lua --lua-init=@pulse.lua "+
+        const string global="--wf-tcp-out=80,443,8888,2053,2083,2087,2096,8443 --wf-udp-out=443,19294-19344,50000-50100 --lua-init=@zapret-lib.lua --lua-init=@zapret-antidpi.lua --lua-init=@pulse.lua "+
          "--blob=voice:@ACTIVE_DISCORD_UDP.bin --blob=q2:@quic_initial_www_google_com_2.bin --blob=q3:@quic_initial_www_google_com_3.bin --blob=stunsample:@stun.bin --blob=stun2:@stun2.bin --blob=hello:@tls_clienthello_www_google_com.bin "+
          "--applist=dc:Discord.exe --applist=probe:EchiZAP.exe --applist=tg:Telegram.exe "+
          "--applist=web:browser.exe,chrome.exe,msedge.exe,firefox.exe,brave.exe,opera.exe,opera_gx.exe,vivaldi.exe,waterfox.exe,librewolf.exe";
-        void Web(string app,string hosts,int key,string ports="443",bool meter=false){
-            var rate=meter?" --in-range=a --out-range=x --payload=all --lua-desync=pl_rate":"";
-            parts.Add($"--filter-applist={app} --filter-tcp={ports} {hosts} --payload=tls_client_hello --lua-desync=pl_select:key={key}"+rate);
-            parts.Add($"--filter-applist={app} --filter-udp=443 {hosts} --payload=quic_initial --lua-desync=pl_select:key={key}"+rate);
+        void Web(string app,string hosts,int key,string ports="443"){
+            parts.Add($"--filter-applist={app} --filter-tcp={ports} {hosts} --payload=tls_client_hello --lua-desync=pl_select:key={key}");
+            parts.Add($"--filter-applist={app} --filter-udp=443 {hosts} --payload=quic_initial --lua-desync=pl_select:key={key}");
         }
-        parts.Add("--filter-applist=probe --filter-tcp=443 --hostlist=hosts.txt --hostlist=youtube.txt --payload=tls_client_hello --lua-desync=pl_select:key=test");
-        Web("dc","--hostlist=hosts.txt",1,"443,2053,2083,2087,2096,8443");
-        parts.Add("--filter-applist=dc --filter-udp=19294-19344,50000-50100 --filter-l7=discord,stun --payload=discord_ip_discovery,stun --lua-desync=pl_select:key=3");
-        Web("web","--hostlist-domains=googlevideo.com",2,meter:true);
-        Web("web","--hostlist=youtube.txt",2);
-        Web("web","--hostlist=tgweb.txt",4);
-        Web("tg","--hostlist=tgweb.txt",4);
-        parts.Add("--filter-applist=tg --filter-tcp=80,443,8888 --ipset=telegram.txt --filter-l7=mtproto,unknown --out-range=-d1 --payload=mtproto_initial,unknown --lua-desync=pl_select:key=4");
-        return global+" --wf-raw-filter=\""+CaptureScope.Filter(active)+"\" "+string.Join(" --new ",parts);
+        if(active[0]>=0||active[1]>=0){
+            string probes=(active[0]>=0?" --hostlist=hosts.txt":"")+(active[1]>=0?" --hostlist=youtube.txt":"");
+            parts.Add("--filter-applist=probe --filter-tcp=443"+probes+" --payload=tls_client_hello --lua-desync=pl_select:key=test");
+        }
+        if(active[0]>=0){
+            Web("dc","--hostlist=hosts.txt",1,"443,2053,2083,2087,2096,8443");
+            parts.Add("--filter-applist=dc --filter-udp=19294-19344,50000-50100 --filter-l7=discord --payload=discord_ip_discovery --lua-desync=pl_select:key=3");
+        }
+        if(active[1]>=0)Web("web","--hostlist=youtube.txt",2);
+        if(active[2]>=0){
+            Web("web","--hostlist=tgweb.txt",4);
+            Web("tg","--hostlist=tgweb.txt",4);
+            parts.Add("--filter-applist=tg --filter-tcp=80,443,8888 --ipset=telegram.txt --filter-l7=mtproto,unknown --out-range=-d1 --payload=mtproto_initial,unknown --lua-desync=pl_select:key=4");
+        }
+        return global+" --wf-raw-filter=\""+CaptureScope.Filter(active,adapter)+"\" "+string.Join(" --new ",parts);
     }
     static ProcessStartInfo Info(string args)=>new(Exe,args){WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true};
     public static async Task Validate(string args){
@@ -98,7 +103,7 @@ internal sealed class Engine : IDisposable
     static readonly System.Collections.Concurrent.ConcurrentDictionary<int,long> seen=new();
     public static bool Seen(int port,long since)=>seen.TryGetValue(port,out var last)&&last>=since;
     public static volatile string LastError="",Hot="";
-    public static volatile string Rate="";
+    public static long VideoAt;
     string previous="";
     public async Task Switch(string args){
         if(Alive && args==previous)return;
@@ -113,7 +118,7 @@ internal sealed class Engine : IDisposable
         catch{Stop();if(backup!="")await Start(backup);throw;}
     }
     async Task Start(string a){
-        Rate=LastError=Hot="";
+        VideoAt=0;LastError=Hot="";
         var i=Info(a);
         i.RedirectStandardOutput=i.RedirectStandardError=true;
         proc=Process.Start(i)!;
@@ -126,7 +131,7 @@ internal sealed class Engine : IDisposable
                 case "pl.ready":ready.TrySetResult(m[2]);break;
                 case "hot":Hot=m[2];break;
                 case "pl.error":LastError=m[2];break;
-                case "yt.rate":Rate=m[2];break;
+                case "yt.open":Interlocked.Exchange(ref VideoAt,Environment.TickCount64);break;
                 default:if(int.TryParse(m[2],out int port)&&m[1]=="probe"+(port%32+1)+".ack")seen[port]=Environment.TickCount64;break;
             }
         };

@@ -40,7 +40,9 @@ public partial class Shell{
         var trayOnly=Option(L("При автозапуске сворачивать в трей","Start minimized to the tray at sign-in"),prefs.Tray);
         trayOnly.IsEnabled=started;
         automatic.Click+=(_,_)=>trayOnly.IsEnabled=automatic.IsChecked==true;
-        var notices=Option(L("Уведомления при смене профиля в фоне","Notify me of background profile changes"),prefs.Notify);
+        var notices=Option(L("Уведомлять о профилях и новых версиях в фоне","Notify me of profile changes and updates in the background"),prefs.Notify);
+        var autoCheck=Option(L("Проверять обновления EchiZAP на GitHub","Check GitHub for EchiZAP updates"),prefs.AutoCheck);
+        Text(L("При запуске и каждые 6 часов. Загрузка и перезапуск только по кнопке «Обновить».","At launch and every 6 hours. Click Update to download and restart."));
         var quiet=Option(L("Экономить трафик фоновых проверок","Reduce background check traffic"),prefs.Quiet);
         Text(L("Проверять доступные сервисы раз в минуту вместо 22 секунд, резервные профили — в три раза реже.","Check healthy services every minute instead of every 22 seconds. Probe alternatives one third as often."));
         var logging=Option(L("Записывать диагностику за 24 часа","Keep diagnostics for 24 hours"),prefs.Logging);
@@ -90,8 +92,8 @@ public partial class Shell{
         save.Click+=(_,_)=>{
             try{
                 if(canStart && (automatic.IsChecked==true)!=started)Startup.Set(!started);
-                var updated=new Options(trayOnly.IsChecked==true,notices.IsChecked==true,quiet.IsChecked==true,logging.IsChecked==true,community.IsChecked==true);
-                updated.Save();prefs=updated;
+                var updated=new Options(trayOnly.IsChecked==true,notices.IsChecked==true,quiet.IsChecked==true,logging.IsChecked==true,community.IsChecked==true,autoCheck.IsChecked==true);
+                updated.Save();prefs=updated;updates.Configure(prefs.AutoCheck);
                 Log.On(!preview&&prefs.Logging);LogSettings();
                 tg?.ConfigureCommunity(prefs.Community&&!preview&&cards[2].Rule.Mode==0,folder);
                 Request();nextRace=nextTg=default;

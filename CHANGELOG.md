@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.3.0 · Windows and macOS Preview
+
+[Windows](releases/v2.3.0.md) · [macOS](releases/mac-v2.3.0.md) · [Tests](TESTS.md)
+
+Добавили проверку GitHub при запуске и каждые шесть часов, установку по кнопке, отмену загрузки и откат при сбое запуска. Windows ограничивает обработку выбранным сетевым интерфейсом и проверяет домен перед применением веб-профиля. На Mac у Discord и YouTube разные правила PAC. В автоподборе YouTube добавилась проверка API.
+
+Added six-hour GitHub checks, one-click updates, download cancellation and rollback on startup failure. Windows restricts filtering to the selected adapter and checks hostnames before applying web profiles. Mac uses separate PAC rules for Discord and YouTube. YouTube scoring includes its API host.
+
 ## 2.2.1 · Windows
 
 [Что нового / Full notes](releases/v2.2.1.md) · [Download](https://github.com/kilerx4/EchiZAP/releases/tag/v2.2.1)

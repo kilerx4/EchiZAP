@@ -95,6 +95,7 @@ internal class Ranking {
     }
 }
 internal class Journal {
+    public int YouTubeProbeVersion {get;set;}
     public Ranking[] Sets {get;set;}=Enumerable.Range(0,7).Select(_=>new Ranking()).ToArray();
     public int VoiceIndex{get;set;}
     public int LockedVoice{get;set;}=-1;
@@ -109,12 +110,19 @@ internal class Journal {
             if(new FileInfo(path).Length>12_000_000)throw new IOException();
             var j=JsonSerializer.Deserialize<Journal>(File.ReadAllText(path))!;
             if(j.Sets.Length!=7||j.Sets.Any(s=>s.Winner is <0 or >31)||j.VoiceIndex is <0 or >8||j.LockedVoice is <-1 or >8 ||j.Switches==null||j.History==null)throw new IOException();
+            // Older YouTube results did not test the API route. Re-check that
+            // service only. Preserve manual choices and the other six groups.
+            if(j.YouTubeProbeVersion<1){
+                j.Sets[1]=new Ranking{Winner=0};
+                j.YouTubeProbeVersion=1;
+            }
             foreach(var s in j.Sets)s.Trim(Ranking.Now);
             return j;
-        }catch{var j=new Journal();j.Sets[0].Winner=8;j.Sets[1].Winner=3;return j;}
+        }catch{var j=new Journal{YouTubeProbeVersion=1};j.Sets[0].Winner=8;j.Sets[1].Winner=0;return j;}
     }
     public void Save(string path){
         if(path=="")return;
+        YouTubeProbeVersion=1;
         History.RemoveAll(x=>x.Time<Ranking.Now-86400);foreach(var s in Sets)s.Trim(Ranking.Now);
         var tmp=path+".tmp";File.WriteAllText(tmp,JsonSerializer.Serialize(this));File.Move(tmp,path,true);
     }
