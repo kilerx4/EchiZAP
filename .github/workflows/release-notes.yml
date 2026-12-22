@@ -50,3 +50,4 @@ jobs:
               .body == $body and .tag_name == $prev[0].tag_name and
               ([.assets[]|{id,digest}]|sort_by(.id)) == ([$prev[0].assets[]|{id,digest}]|sort_by(.id))
             ' updated.json
+          done
