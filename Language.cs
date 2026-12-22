@@ -59,7 +59,11 @@ public partial class Shell {
         nextVpn=DateTime.Now.AddSeconds(6);
         bool lang=Ui.En;
         var result=await Task.Run(VpnRoutes.Read);
-        if(!shutting&&lang==Ui.En){vpnStatus=result;Paint();}
+        if(!shutting&&lang==Ui.En){
+            if(result!=vpnStatus)Log.Add(ActionKind.Vpn,Area.App,result==VpnRoutes.Describe(0,5,0,"")?Outcome.Direct:
+                result.StartsWith(Ui.L("VPN частично","VPN split"))?Outcome.Split:result.StartsWith(Ui.L("VPN включён","VPN on"))?Outcome.Tunnel:Outcome.Unknown);
+            vpnStatus=result;Paint();
+        }
     }
     void ToggleLocale(object sender,RoutedEventArgs e){
         Ui.En=!Ui.En;
@@ -86,6 +90,8 @@ public partial class Shell {
             OpenRank.Content=Ui.L("Рейтинг и история  →","Rankings and history  →");
             TgConnect.ToolTip=Ui.L("Проверьте адрес 127.0.0.1 и подтвердите прокси в Telegram","Check 127.0.0.1 and confirm the proxy in Telegram");
             var menu=tray.ContextMenuStrip!.Items;
+            SaveLogs.Content=menu[6].Text=Ui.L("Сохранить логи","Save logs");
+            SaveLogs.ToolTip=Ui.L("Создаёт ZIP на рабочем столе. Ничего не отправляется автоматически.","Creates a ZIP on the desktop. Nothing is sent automatically.");
             menu[0].Text=Ui.L("Открыть EchiZAP","Open EchiZAP");
             menu[1].Text=Ui.L("Проверить сейчас","Check now");
             menu[5].Text=Ui.L("Остановить и выйти","Stop and exit");

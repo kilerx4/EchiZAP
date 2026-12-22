@@ -26,6 +26,7 @@ internal static class Offline {
             Print("OK "+label);
         }
         try{
+            SupportTests.Run(Check);
             var asm=typeof(Offline).Assembly;
             using var resources=new ResourceReader(asm.GetManifestResourceStream("EchiZAP.g.resources")!);
             var portrait=resources.Cast<DictionaryEntry>().Single(x=>x.Key.ToString()=="portrait.png");

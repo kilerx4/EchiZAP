@@ -21,13 +21,16 @@ internal record Wire(string Name,int Index,IPAddress Address)
           .Where(n=>!Regex.IsMatch(n.Name+" "+n.Description,"happ|xray|wintun|wireguard|vpn|hyper-v|tap-windows|virtual|tailscale|tun2socks",RegexOptions.IgnoreCase))
           .OrderBy(n=>n.NetworkInterfaceType==NetworkInterfaceType.Ethernet?0:1)){
             var pr=n.GetIPProperties();
-            if(!pr.GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork))continue;
+            if(OperatingSystem.IsWindows()&&!pr.GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork))continue;
             var addr=pr.UnicastAddresses.FirstOrDefault(x=>x.Address.AddressFamily==AddressFamily.InterNetwork && !x.Address.ToString().StartsWith("169.254."));
             if(addr!=null)return new Wire(n.Name,pr.GetIPv4Properties().Index,addr.Address);
         }
         return null;
     }
     public bool SameLink(Wire? that)=>that!=null&&that.Name==Name&&that.Index==Index&&that.Address.Equals(Address);
+#if MAC_APP
+    public int ProxyPort{get;init;}
+#endif
     public int Candidate {get;init;}=-1;
     public System.Collections.Concurrent.ConcurrentBag<int> Ports {get;init;}=new();
     public async Task<Socket> Dial(string host,int port,CancellationToken cancel){
@@ -35,7 +38,7 @@ internal record Wire(string Name,int Index,IPAddress Address)
         foreach(var adr in ips.Take(2)){
             var sock=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp){NoDelay=true};
             try{
-                sock.SetSocketOption(SocketOptionLevel.IP,(SocketOptionName)31,IPAddress.HostToNetworkOrder(Index));
+                if(OperatingSystem.IsWindows())sock.SetSocketOption(SocketOptionLevel.IP,(SocketOptionName)31,IPAddress.HostToNetworkOrder(Index));
                 if(Candidate<0)sock.Bind(new IPEndPoint(Address,0));
                 else{
                     for(int i=0;;i++){
@@ -70,8 +73,12 @@ internal static class Probes{
             if(url.StartsWith("tcp:")){
                 using var s=await wire.Dial(url[4..],443,cts.Token);
             }else{
+#if MAC_APP
+                using var handler=new SocketsHttpHandler{UseProxy=true,Proxy=new WebProxy("http://127.0.0.1:"+wire.ProxyPort),UseCookies=false,AllowAutoRedirect=false};
+#else
                 using var handler=new SocketsHttpHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false,
                     ConnectCallback=async (ctx,ct)=>new NetworkStream(await wire.Dial(ctx.DnsEndPoint.Host,ctx.DnsEndPoint.Port,ct),true)};
+#endif
                 using var client=new HttpClient(handler);
                 using var req=new HttpRequestMessage(HttpMethod.Get,url);
                 req.Headers.UserAgent.ParseAdd("EchiZAP/2.0");
@@ -100,6 +107,7 @@ internal static class Probes{
         catch(SocketException){return new(-1,Ui.L("нет TCP","no TCP"));}
         catch(Exception){return new(-1,Ui.L("нет ответа","no response"));}
     }
+#if !MAC_APP
     public static async Task<Report> Matched(int svc,Wire wire,int id){
         long before=Environment.TickCount64;
         var w=wire with{Candidate=id,Ports=new()};
@@ -107,6 +115,7 @@ internal static class Probes{
         await Task.Delay(65);
         return report with{Verified=w.Ports.Distinct().Count(p=>Engine.Seen(p,before))>=2};
     }
+#endif
     public static async Task<Report> Measure(int svc,Wire wire){
         var pair=svc switch{
            0=>("https://discord.com/api/v10/gateway","https://gateway.discord.gg/?v=10&encoding=json","API",Ui.L("Шлюз","Gateway")),
@@ -117,6 +126,7 @@ internal static class Probes{
         return new(s[0],s[1],pair.Item3,pair.Item4);
     }
 }
+#if !MAC_APP
 internal class Policy{
     public int Profile,Mode; // 0 auto, -1 disabled, positive manual
     public int Effective=>Mode switch{0=>Profile,-1=>-1,_=>Mode-1};
@@ -238,3 +248,5 @@ internal sealed class Voice{
 internal static class Ext{
     internal static bool AnyAndDispose(this Process[] all){foreach(var p in all)p.Dispose();return all.Length>0;}
 }
+
+#endif

@@ -1,5 +1,5 @@
 <Window x:Class="EchiZAP.Shell" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="EchiZAP" Width="842" Height="896" MinWidth="770" MinHeight="540" WindowStartupLocation="CenterScreen" Background="#111016" Foreground="#FAF7FC" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+ Title="EchiZAP" Width="842" Height="906" MinWidth="770" MinHeight="540" WindowStartupLocation="CenterScreen" Background="#111016" Foreground="#FAF7FC" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
  <Window.Resources>
  <LinearGradientBrush x:Key="Aurora" StartPoint="0,0.75" EndPoint="1,0.15"><GradientStop Color="#BD97FF" Offset="0"/><GradientStop Color="#93E9C0" Offset=".55"/><GradientStop Color="#EAF78E" Offset="1"/></LinearGradientBrush>
  <SolidColorBrush x:Key="dim" Color="#B8B0C3"/>
@@ -74,9 +74,9 @@
      <Button x:Name="TgConnect" Content="Подключить Telegram" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ActivateTelegram" Background="#624C89" ToolTip="Откроет Telegram Desktop. Проверьте адрес 127.0.0.1 и подтвердите подключение один раз."/>
    </Grid>
   </Border>
-  <Grid Margin="0,6,0,8"><TextBlock x:Name="UiLabel3" Text="События" FontSize="17" FontWeight="SemiBold"/><TextBlock x:Name="UiLabel4" Text="За этот сеанс" FontSize="12" Foreground="{StaticResource dim}" HorizontalAlignment="Right"/></Grid>
+  <Grid Margin="0,6,0,8"><TextBlock x:Name="UiLabel3" Text="События" FontSize="17" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><TextBlock x:Name="UiLabel4" FontSize="12" Foreground="{StaticResource dim}" Margin="0,0,12,0"/><Button x:Name="SaveLogs" Click="ExportLogs" Content="Сохранить логи" Padding="14,6" Background="#493966" FontSize="13"/></StackPanel></Grid>
   <Border CornerRadius="11" Background="#1C1923" Padding="14,9" Height="93"><ScrollViewer x:Name="History" VerticalScrollBarVisibility="Hidden" CanContentScroll="False"><StackPanel x:Name="Events"/></ScrollViewer></Border>
-  <Grid Margin="0,14,0,0"><TextBlock Foreground="{StaticResource dim}" FontSize="12" x:Name="UiLabel5" Text="Запуск вручную   ·   Закрытие окна сворачивает в трей"/><TextBlock Foreground="{StaticResource dim}" FontSize="12" HorizontalAlignment="Right" Text="EchiZAP 2.1.0   ·   Zapret2 1.0.9"/></Grid>
+  <Grid Margin="0,14,0,0"><TextBlock Foreground="{StaticResource dim}" FontSize="12" x:Name="UiLabel5" Text="Запуск вручную   ·   Закрытие окна сворачивает в трей"/><TextBlock Foreground="{StaticResource dim}" FontSize="12" HorizontalAlignment="Right" Text="avgrain   ·   EchiZAP 2.2.0   ·   Zapret2 1.0.9"/></Grid>
  </StackPanel>
  </ScrollViewer>
 </Window>

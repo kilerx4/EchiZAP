@@ -45,13 +45,14 @@ public partial class Shell:Window{
                 tg=new TelegramBridge(wire,preview?null:folder,mode);
                 Event(Ui.L("Telegram Desktop  ·  прокси на 127.0.0.1:","Telegram Desktop  ·  proxy at 127.0.0.1:")+tg.Port);
             }
-            tg.Update(wire,mode);errTg="";
+            tg.Update(wire,mode);tg.ConfigureCommunity(mode==0&&prefs.Community&&!preview,folder);errTg="";
             if(openTelegram){
                 openTelegram=false;
                 Dispatcher.BeginInvoke(OpenProxyDialog);
             }
         }catch(Exception e){
             if(errTg!=e.Message)Event(Ui.L("Прокси Telegram  ·  ","Telegram proxy  ·  ")+e.Message,Card.Red);
+            Log.Add(ActionKind.Fault,Area.Telegram,SupportLog.Error(e));
             errTg=e.Message;
         }
     }
@@ -80,6 +81,11 @@ public partial class Shell:Window{
         Height=Math.Min(Height,SystemParameters.WorkArea.Height-20);
         Width=Math.Min(Width,SystemParameters.WorkArea.Width-20);
         Directory.CreateDirectory(folder);
+        if(!preview){
+            Log.On(prefs.Logging);
+            Log.Add(ActionKind.Start);
+            LogSettings();
+        }
         int[] cfg={0,0,0,8,3,0};
         try{int[]? saved=JsonSerializer.Deserialize<int[]>(File.ReadAllText(Settings));if(saved?.Length==6 && saved.Take(2).All(n=>n>=-1&&n<=32)&&saved[2]>=-1&&saved[2]<=3&&saved.Skip(3).All(n=>n>=0&&n<=31))cfg=saved;}catch{}
         for(int i=0;i<3;i++){
@@ -98,12 +104,13 @@ public partial class Shell:Window{
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(Ui.L("Остановить и выйти","Stop and exit"),null,(_,_)=>Quit());
         menu.Items.Insert(3,new Forms.ToolStripMenuItem(Ui.L("Настройки","Settings"),null,(_,_)=>{OpenWindow();Preferences(this,new RoutedEventArgs());}));
+        menu.Items.Add(Ui.L("Сохранить логи","Save logs"),null,(_,_)=>ExportLogs(this,new RoutedEventArgs()));
         tray.DoubleClick+=(_,_)=>OpenWindow();tray.BalloonTipClicked+=(_,_)=>OpenWindow();
         Localize();
         SourceInitialized+=(_,_)=>{int one=1;DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle,20,ref one,4);};
         Closing+=(_,e)=>{if(!quitting){e.Cancel=true;Hide();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};
-        Closed+=(_,_)=>{timer.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
+        Closed+=(_,_)=>{timer.Stop();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
         timer.Tick+=(_,_)=>{ReadVpn();Step();};
         Loaded+=async (_,_)=>{
             bool startup=Environment.GetCommandLineArgs().Contains("--startup");
@@ -113,8 +120,9 @@ public partial class Shell:Window{
             try{
                 await Task.Run(Engine.Install);
                 if(!startup&&!preview)try{await Task.Run(()=>{if(Startup.Enabled())Startup.Set(true);});}catch{Event(Ui.L("Не удалось обновить автозапуск","Could not refresh startup task"),Card.Amber);}
-                ready=true;running=true;pending=true;
-                Event(Ui.L("EchiZAP 2.1.0  ·  Правила применяются к новым соединениям.","EchiZAP 2.1.0  ·  Rules apply to new connections."));
+                ready=true;running=!Environment.GetCommandLineArgs().Contains("--paused");pending=true;
+                if(!running)Log.Add(ActionKind.Pause);
+                Event(Ui.L("EchiZAP 2.2.0  ·  Правила применяются к новым соединениям.","EchiZAP 2.2.0  ·  Rules apply to new connections."));
                 timer.Start();ReadVpn();Step();
             }catch(Exception e){Problem(e);ready=true;timer.Start();}
         };
@@ -141,7 +149,7 @@ public partial class Shell:Window{
     }
     void Toggle(){
         if(!ready||shutting)return;generation++;nextRace=default;
-        running=!running;error="";engineFaults=0;pending=true;
+        running=!running;Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
         foreach(var c in cards){c.Clear();}
         Event(running?Ui.L("Возобновляем работу.","Resuming."):Ui.L("Модуль остановлен пользователем.","Stopped by user."));
         Step();
@@ -154,6 +162,7 @@ public partial class Shell:Window{
         if(!ready)return;generation++;nextRace=default;
         var c=cards[id];int m=c.Picker.SelectedIndex;
         if(m<0)return;c.Rule.Mode=m==c.Picker.Items.Count-1?-1:m;c.Clear();
+        Log.Add(ActionKind.Mode,(Area)(id+1),c.Rule.Mode<0?Outcome.Off:c.Rule.Mode==0?Outcome.Auto:Outcome.Manual,c.Rule.Effective+1);
         pending=true;Save();Event(c.Name+"  ·  "+c.Picker.SelectedItem);
         Step();
     }
@@ -181,10 +190,12 @@ public partial class Shell:Window{
         TgConnect.Content=linked?Ui.L("Настройки Telegram","Telegram settings"):Ui.L("Подключить Telegram","Connect Telegram");
         tray.ContextMenuStrip!.Items[2].Text=running?Ui.L("Остановить","Stop"):Ui.L("Запустить","Start");
         tray.ContextMenuStrip.Items[1].Enabled=running&&!busy;
+        UiLabel4.Text=!prefs.Logging?Ui.L("Запись выкл.","Logging off"):Log.WriteFailed?Ui.L("Ошибка записи","Log error"):Ui.L("Журнал · 24 ч","Log · 24 h");
         tray.Text="EchiZAP  ·  "+h;
     }
     void Problem(Exception e){
         generation++;
+        Log.Add(ActionKind.Fault,Area.Engine,SupportLog.Error(e));
         error=e.Message;running=false;pending=false;
         StopTelegram();try{engine.Stop();}catch{}
         string s=error.Length>340?error[^340..]:error;
@@ -209,6 +220,7 @@ public partial class Shell:Window{
                 if(DateTime.Now<retryEngine)return;
                 if(++engineFaults>3)throw new Exception(Ui.L("Модуль несколько раз завершился. Проверьте конфликты с другими программами.","Engine stopped repeatedly. Check for conflicts."));
                 Event(Ui.L("Модуль остановился, восстанавливаем работу.","Engine stopped. Recovering."),Card.Amber);
+                Log.Add(ActionKind.Restart,Area.Engine,Outcome.Failed,a:engineFaults);
                 retryEngine=DateTime.Now.AddSeconds(20);
                 Apply();await engine.Switch(Engine.Build(Modes()));
             }
@@ -222,6 +234,7 @@ public partial class Shell:Window{
             var detected=await Task.Run(Wire.Detect);
             if(detected==null?wire!=null:!detected.SameLink(wire)||network!=Catalog.Network(detected)){
                 wire=detected;
+                Log.Add(ActionKind.Network,Area.App,wire==null?Outcome.NoNetwork:Outcome.Connected);
                 foreach(var c in cards){c.Clear();}
                 if(wire!=null)LoadNetwork(wire);
                 else {generation++;rateText="";}
@@ -235,11 +248,18 @@ public partial class Shell:Window{
             var results=await Task.WhenAll(tasks);
             if(pending||!running||shutting)return;
             var now=checkedAt=DateTime.Now;bool changed=false;
-            if(Engine.LastError!=""){Event(Ui.L("Ошибка правила: ","Rule error — ")+Engine.LastError,Card.Red);Engine.LastError="";}
-            if(cards[0].Rule.Effective>=0)UpdateCall();
+            if(Engine.LastError!=""){Log.Add(ActionKind.Fault,Area.Engine,Outcome.Failed);Event(Ui.L("Ошибка правила: ","Rule error — ")+Engine.LastError,Card.Red);Engine.LastError="";}
+            if(cards[0].Rule.Effective>=0){
+                UpdateCall();
+                if(voice.Live||voice.Issue)Log.Add(ActionKind.VoiceStats,Area.Voice,voice.Issue?Outcome.Stalled:voice.Heard?Outcome.Receiving:Outcome.Waiting,
+                    sessionVoice+1,voice.Rtt,(int)Math.Round(voice.Loss*10),(int)voice.Variation,voice.JitterBuffer);
+            }
+            if(tg!=null)Log.Add(ActionKind.ProxyState,Area.Telegram,tg.RecentFailure?Outcome.Failed:tg.Sessions>0?Outcome.Connected:Outcome.Waiting,
+                0,tg.Sessions,(int)tg.LastConnect,tg.Hits,tg.InBytes>0?1:0);
             for(int i=0;i<3;i++){
                 var r=results[i];if(r==null)continue;
                 var c=cards[i];var old=c.Last;
+                Log.Probe(i,i==2?0:c.Rule.Effective+1,r);
                 c.Add(r);
                 bool issue=i==0&&voice.Issue;
                 bool bad=!c.Healthy||issue;

@@ -64,8 +64,10 @@ internal sealed class TgUpstream:IDisposable {
     internal static readonly Dictionary<int,string> Dc=new(){{1,"149.154.175.50"},{2,"149.154.167.51"},{3,"149.154.175.100"},{4,"149.154.167.91"},{5,"149.154.171.5"},{203,"91.105.192.100"}};
     const string Shared="149.154.167.220";
     ClientWebSocket? ws;
-    NetworkStream? tcp;
+    Stream? tcp;
+    internal byte[]? ProxyKey;
     HttpMessageInvoker? invoker;
+    internal static TgUpstream PublicProxy(Stream stream,byte[] key)=>new(){tcp=stream,Kind="MTProxy",PathId=4,ProxyKey=key};
     internal static TgUpstream ForTest(NetworkStream stream)=>new(){tcp=stream};
     internal bool Open=>ws?.State==WebSocketState.Open;
     internal long TcpAt,TlsAt;
@@ -187,22 +189,23 @@ internal sealed partial class TelegramBridge:IDisposable {
         else{
             string file=Path.Combine(store,"loopback.bin");
             if(File.Exists(file)){
-                var plain=ProtectedData.Unprotect(File.ReadAllBytes(file),Context,DataProtectionScope.CurrentUser);
+                var plain=LocalStore.Read(file,Context);
                 if(plain.Length!=20)throw new IOException(Ui.L("Повреждены параметры локального прокси","Damaged local proxy settings"));
                 secret=plain[..16];port=BitConverter.ToInt32(plain,16);
                 if(port<1024||port>65535)throw new IOException(Ui.L("Неверный порт","Invalid port"));
             }else{
                 secret=RandomNumberGenerator.GetBytes(16);
                 port=1443;
-                if(System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e=>e.Port==port))port=0;
+                try{
+                    if(System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e=>e.Port==port))port=0;
+                }catch(PlatformNotSupportedException){port=0;}
             }
         }
         listener=new TcpListener(IPAddress.Loopback,port){ExclusiveAddressUse=true};
         listener.Start(96);Port=((IPEndPoint)listener.LocalEndpoint).Port;
         try{
             if(store!=null&&!File.Exists(Path.Combine(store,"loopback.bin"))){
-                byte[] blob=ProtectedData.Protect(secret.Concat(BitConverter.GetBytes(Port)).ToArray(),Context,DataProtectionScope.CurrentUser);
-                using var f=new FileStream(Path.Combine(store,"loopback.bin"),FileMode.CreateNew,FileAccess.Write);f.Write(blob);
+                LocalStore.Write(Path.Combine(store,"loopback.bin"),secret.Concat(BitConverter.GetBytes(Port)).ToArray(),Context,false);
             }
         }catch{listener.Stop();throw;}
         _=Serve(life.Token);
@@ -238,8 +241,9 @@ internal sealed partial class TelegramBridge:IDisposable {
             var started=Environment.TickCount64;
             using var upstream=await Route(dc,cts.Token);
             Interlocked.Exchange(ref LastConnect,Environment.TickCount64-started);
+            SupportLog.Current.Add(ActionKind.Connection,Area.Telegram,Outcome.Connected,upstream.PathId+1,dc,(int)LastConnect);
             Refill(dc,upstream.PathId);
-            using var relay=new TgPipe(dc,protocol);
+            using var relay=new TgPipe(dc,protocol,upstream.ProxyKey);
             cts.CancelAfter(9000);
             await upstream.Write(relay.Header,cts.Token);cts.CancelAfter(Timeout.Infinite);
             session=id;active.AddOrUpdate(id,1,(_,v)=>v+1);
@@ -249,7 +253,7 @@ internal sealed partial class TelegramBridge:IDisposable {
             await Task.WhenAny(send,receive);cts.Cancel();
             try{await Task.WhenAll(send,receive);}catch{}
         }catch{
-            if(validated!=0&&!ct.IsCancellationRequested){LastFailed=validated;Interlocked.Exchange(ref FailTime,Environment.TickCount64);}
+            if(validated!=0&&!ct.IsCancellationRequested){SupportLog.Current.Add(ActionKind.Fault,Area.Telegram,Outcome.Failed,a:validated);LastFailed=validated;Interlocked.Exchange(ref FailTime,Environment.TickCount64);}
         }finally{
             if(session!=0)active.AddOrUpdate(session,0,(_,v)=>Math.Max(0,v-1));
             capacity.Release();
@@ -290,6 +294,6 @@ internal sealed partial class TelegramBridge:IDisposable {
         }finally{ArrayPool<byte>.Shared.Return(b,true);}
     }
     public void Dispose(){
-        if(closed)return;closed=true;life.Cancel();ResetPool();listener.Stop();life.Dispose();
+        if(closed)return;closed=true;Pool?.Dispose();Pool=null;life.Cancel();ResetPool();listener.Stop();life.Dispose();
     }
 }

@@ -26,7 +26,7 @@ static class BridgeTests {
         if(BitConverter.ToUInt32(result,24)!=0x05162463u||!result.AsSpan(28,16).SequenceEqual(nonce))throw new IOException("Unexpected reply");
     }
     internal static async Task Confirm(TgUpstream up,short dc,CancellationToken cancel){
-        using var pipe=new TgPipe(dc,0xdddddddd);
+        using var pipe=new TgPipe(dc,0xdddddddd,up.ProxyKey);
         var packet=Request(pipe,out var nonce);
         await up.Write(pipe.Header,cancel);
         await up.Write(packet,cancel);
@@ -97,8 +97,9 @@ static class BridgeTests {
                         long ws=sw.ElapsedMilliseconds;
                         await Confirm(up,dc,timeout.Token);
                         long end=sw.ElapsedMilliseconds;
+                        SupportLog.Current.Add(ActionKind.Timing,Area.Telegram,end>=1000?Outcome.Slow:Outcome.Ok,1,dc,(int)up.TcpAt,(int)(up.TlsAt-up.TcpAt),(int)(ws-up.TlsAt),(int)(end-ws));
                         Print($"{dc} {up.TcpAt} {up.TlsAt-up.TcpAt} {ws-up.TlsAt} {end-ws} {end}");
-                    }catch(Exception e){Print(dc+" "+e.GetType().Name+" "+sw.ElapsedMilliseconds);}
+                    }catch(Exception e){SupportLog.Current.Add(ActionKind.Timing,Area.Telegram,SupportLog.Error(e),1,dc,(int)sw.ElapsedMilliseconds);Print(dc+" "+e.GetType().Name+" "+sw.ElapsedMilliseconds);}
                     await Task.Delay(750);
                 }
             }

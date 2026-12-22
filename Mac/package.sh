@@ -1,0 +1,35 @@
+#!/bin/bash
+set -euo pipefail
+rid="$1"
+case "$rid" in
+  osx-arm64) arch=arm64 ;;
+  osx-x64) arch=x86_64 ;;
+  *) exit 2 ;;
+esac
+out="$PWD/dist/$rid"
+app="$out/EchiZAP.app"
+bin="$app/Contents/MacOS"
+mkdir -p "$bin" "$app/Contents/Resources"
+dotnet publish Mac/EchiZAP.Mac.csproj -c Release -r "$rid" --self-contained true -o "$bin"
+cp Mac/Info.plist "$app/Contents/Info.plist"
+plutil -lint "$app/Contents/Info.plist"
+icons="$(mktemp -d)/EchiZAP.iconset"
+mkdir -p "$icons"
+sips -s format png EchiZAP.ico --out "$out-icon.png" >/dev/null
+for n in 16 32 128 256 512; do
+  sips -z "$n" "$n" "$out-icon.png" --out "$icons/icon_$n""x$n.png" >/dev/null
+  sips -z "$((n*2))" "$((n*2))" "$out-icon.png" --out "$icons/icon_$n""x$n@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$app/Contents/Resources/EchiZAP.icns"
+lipo -verify_arch "$arch" "$bin/EchiZAP.Mac"
+find "$bin" -type f -name '*.dylib' -exec codesign --force --sign - {} \;
+codesign --force --deep --sign - "$app"
+codesign --verify --strict --deep --verbose "$app"
+if [[ "$(uname -m)" == "$arch" ]]; then
+  "$bin/EchiZAP.Mac" --offline
+  "$bin/EchiZAP.Mac" --smoke | tee "$out-ui.log"
+  grep -q 'OK UI' "$out-ui.log"
+fi
+ln -s /Applications "$out/Applications"
+hdiutil create -quiet -volname "EchiZAP" -srcfolder "$out" -format UDZO "dist/EchiZAP-$rid.dmg"
+hdiutil verify "dist/EchiZAP-$rid.dmg"

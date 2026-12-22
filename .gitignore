@@ -12,3 +12,8 @@ network-*.json
 modes-*.json
 loopback.bin
 /EchiZAP.exe
+
+/dist/
+*.dmg
+public-pool.bin
+Diagnostics/

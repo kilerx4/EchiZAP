@@ -31,6 +31,19 @@ internal static class Connector {
     }
 }
 internal sealed partial class TelegramBridge {
+    internal volatile Community? Pool;
+    long nextPool;
+    internal void ConfigureCommunity(bool enabled,string folder){
+        if(!enabled||Pool?.Matches(Adapter)==false){
+            Pool?.Dispose();Pool=null;nextPool=0;
+        }
+        if(!enabled||closed)return;
+        var current=Pool??=new Community(Adapter,folder);
+        if(Environment.TickCount64>=nextPool){
+            nextPool=Environment.TickCount64+900000;
+            _=Task.Run(()=>current.Refresh());
+        }
+    }
     sealed record Slot(TgUpstream Socket,long Until);
     readonly ConcurrentDictionary<short,Slot> spare=new();
     readonly ConcurrentDictionary<short,byte> opening=new();
@@ -86,11 +99,20 @@ internal sealed partial class TelegramBridge {
             }
             cached.Socket.Dispose();
         }
+        var pool=Pool;
+        var node=mode==0?pool?.Pick(dc):null;
         async Task<TgUpstream> Dial(int p,CancellationToken cancel){
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel);
             timeout.CancelAfter(3600);
             TgUpstream? up=null;
             try{
+                if(p==4 && node!=null){
+                    if(Pool!=pool||Choice!=0)throw new OperationCanceledException();
+                    up=await node.Connect(wire,timeout.Token);
+                    if(probe)await BridgeTests.Confirm(up,dc,timeout.Token);
+                    if(Pool!=pool||Choice!=0||!wire.SameLink(Adapter))throw new OperationCanceledException();
+                    return up;
+                }
                 if(!probe && p==3 && !Good(p)){
                     using var test=await TgUpstream.Connect(wire,id,dc<0,p,timeout.Token);
                     await VerifyRoute(test,dc,wire,timeout.Token);
@@ -102,6 +124,7 @@ internal sealed partial class TelegramBridge {
             }catch{
                 up?.Dispose();
                 if(!cancel.IsCancellationRequested&&wire.SameLink(Adapter)){
+                    if(p==4&&node!=null)pool?.Reject(node);
                     rejected[(dc,p)]=Environment.TickCount64+25000;
                     confirmed.TryRemove((dc,p),out _);
                 }
@@ -113,8 +136,12 @@ internal sealed partial class TelegramBridge {
         // No payload is sent on a racing socket except a disposable service probe.
         if(mode==0 && dc is 2 or 4 && order[0]==0 && !order.Skip(1).Any(Good))
             order=new[]{0,0}.Concat(order.Skip(1)).ToArray();
+        if(node!=null){
+            // Give the best direct route a head start. Never send client data twice.
+            order=order.Take(1).Append(4).Concat(order.Skip(1)).ToArray();
+        }
         var result=await Connector.First(order,360,Dial,ct);
-        if(mode==0&&Choice==0)preferred[dc]=result.PathId;
+        if(mode==0&&Choice==0&&result.PathId<4)preferred[dc]=result.PathId;
         return result;
     }
 }

@@ -17,7 +17,7 @@ public partial class Shell{
     }
     Window BuildPreferences(){
         var dialog=new Window{Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Width=566,Height=Math.Min(636,SystemParameters.WorkArea.Height-20),ResizeMode=ResizeMode.CanResize,
+            Width=566,Height=Math.Min(805,SystemParameters.WorkArea.Height-20),ResizeMode=ResizeMode.CanResize,
             MinHeight=400,MinWidth=480,Title=L("Настройки EchiZAP","EchiZAP settings"),Background=Card.B("#17151E"),Foreground=Card.B("#FAF7FC"),
             FontFamily=FontFamily,FontSize=14,Icon=Icon,ShowInTaskbar=false};
         dialog.Resources[typeof(Button)]=Resources[typeof(Button)];
@@ -43,6 +43,27 @@ public partial class Shell{
         var notices=Option(L("Уведомления при смене профиля в фоне","Notify me of background profile changes"),prefs.Notify);
         var quiet=Option(L("Экономить трафик фоновых проверок","Reduce background check traffic"),prefs.Quiet);
         Text(L("Проверять доступные сервисы раз в минуту вместо 22 секунд, резервные профили — в три раза реже.","Check healthy services every minute instead of every 22 seconds. Probe alternatives one third as often."));
+        var logging=Option(L("Записывать диагностику за 24 часа","Keep diagnostics for 24 hours"),prefs.Logging);
+        Text(L("«Сохранить логи» создаст ZIP на рабочем столе. Отправьте его avgrain вручную. Сообщения, адреса и ключи в архив не попадают.","Save logs creates a ZIP on the desktop. Send it manually to avgrain. Messages, addresses and keys are excluded."));
+        var community=Option(L("Telegram · резерв из @ProxyMTProto в режиме Авто","Telegram · @ProxyMTProto fallback in Auto mode"),prefs.Community);
+        Text(L("Сторонние прокси видят ваш IP и время соединения. Проверка каждые 15 минут. Удаление после более 10 дней сбоев.","Third-party proxies see your IP and connection times. Checked every 15 minutes. Removed after more than 10 days of failures."));
+        var status=Text("",13,"#B1EBD3");
+        var refresh=new Button{Content=L("Обновить резерв","Refresh fallback"),HorizontalAlignment=HorizontalAlignment.Left};
+        body.Children.Add(refresh);
+        void PaintPool(){
+            var pool=tg?.Pool;
+            refresh.IsEnabled=pool!=null&&!pool.Checking&&community.IsChecked==true;
+            status.Text=pool==null?L("Для запуска включите резерв, сохраните и выберите Авто.","Enable fallback, save and select Auto to start.") :
+                (pool.Checking?L("Проверка… ","Checking… "):pool.FeedError?L("Лента недоступна · ","Feed unavailable · "):"")+
+                L($"В ленте {pool.Found}  ·  работают {pool.Working} из {pool.Saved} сохранённых",$"Found {pool.Found}  ·  {pool.Working} working of {pool.Saved} saved");
+        }
+        var tick=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+        tick.Tick+=(_,_)=>PaintPool();dialog.Closed+=(_,_)=>tick.Stop();
+        dialog.Loaded+=(_,_)=>{if(!preview)tick.Start();};PaintPool();
+        refresh.Click+=async (_,_)=>{
+            if(tg?.Pool is not {} pool)return;
+            refresh.IsEnabled=false;await Task.Run(()=>pool.Refresh(true));PaintPool();
+        };
         Text(L("Диагностика Telegram","Telegram diagnostics"),17,"#D7BEFF").FontWeight=FontWeights.SemiBold;
         var diag=new Button{Content=L("Проверить задержки","Test connection times"),HorizontalAlignment=HorizontalAlignment.Left,IsEnabled=!diagnosing};
         body.Children.Add(diag);
@@ -69,8 +90,11 @@ public partial class Shell{
         save.Click+=(_,_)=>{
             try{
                 if(canStart && (automatic.IsChecked==true)!=started)Startup.Set(!started);
-                var updated=new Options(trayOnly.IsChecked==true,notices.IsChecked==true,quiet.IsChecked==true);
-                updated.Save();prefs=updated;nextRace=nextTg=default;
+                var updated=new Options(trayOnly.IsChecked==true,notices.IsChecked==true,quiet.IsChecked==true,logging.IsChecked==true,community.IsChecked==true);
+                updated.Save();prefs=updated;
+                Log.On(!preview&&prefs.Logging);LogSettings();
+                tg?.ConfigureCommunity(prefs.Community&&!preview&&cards[2].Rule.Mode==0,folder);
+                Request();nextRace=nextTg=default;
                 dialog.Close();Event(L("Настройки сохранены","Settings saved"),Card.Green);
             }catch(Exception e){err.Text=L("Не удалось сохранить. ","Save failed. ")+e.Message;}
         };

@@ -8,6 +8,11 @@ namespace EchiZAP;
 static class Program{
     [STAThread] public static void Main(string[] args){
         Ui.Load(args);
+        AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{
+            SupportLog.Current.Add(ActionKind.Crash,Area.App,e.ExceptionObject is Exception ex?SupportLog.Error(ex):Outcome.Unknown);
+            SupportLog.Current.Stop(false);
+        };
+        if(args.Length==1 && args[0]=="--check-pool"){CommunityTests.Live().GetAwaiter().GetResult();return;}
         if(args.Length==1 && args[0]=="--check-startup"){Startup.Test();return;}
         if(args.Length==1 && args[0]=="--diagnose"){BridgeTests.Diagnose().GetAwaiter().GetResult();return;}
         if(Array.IndexOf(args,"--offline")>=0){Offline.Run().GetAwaiter().GetResult();return;}
@@ -35,6 +40,7 @@ static class Program{
             });
             app.Run(shell);
         }catch(Exception e){
+            SupportLog.Current.Add(ActionKind.Fault,Area.App,SupportLog.Error(e));SupportLog.Current.Stop(false);
             MessageBox.Show(e.Message,"EchiZAP", MessageBoxButton.OK,MessageBoxImage.Error);
         }
     }

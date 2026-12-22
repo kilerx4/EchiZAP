@@ -72,6 +72,7 @@ public partial class Shell{
         book.VoiceIndex=target;voice.Switched();voiceFreeze=DateTime.Now.AddMinutes(2);
         Apply();
         string msg=Ui.L("Голос  ·  UDP ","Voice  ·  UDP ")+(target+1)+Ui.L(" для следующего подключения. Текущий звонок сохранён."," on next connection. The current call is preserved.");
+        Log.Add(ActionKind.Switch,Area.Voice,Outcome.Backup,target+1,voicePicked+1);
         book.Record(msg);Event(msg,Card.Amber);Notify(msg);
     }
     void UpdateRates(){
@@ -95,9 +96,11 @@ public partial class Shell{
         var ranking=book.Sets[i];
         int target=ranking.Select(old,emergency||fails[i]>=3);
         if(target==old)return false;
+        bool fallback=emergency||fails[i]>=3||ranking.Stats(old,Ranking.Now).Streak>=3;
         r.Profile=target;fails[i]=0;
         try{Apply();}catch{r.Profile=ranking.Winner=old;throw;}
-        string reason=emergency||ranking.Stats(old,Ranking.Now).Streak>=3?Ui.L("резерв","backup"):Ui.L("выше рейтинг","higher ranking");
+        Log.Add(ActionKind.Switch,(Area)(i+1),fallback?Outcome.Backup:Outcome.Faster,target+1,old+1);
+        string reason=fallback?Ui.L("резерв","backup"):Ui.L("выше рейтинг","higher ranking");
         string text=Ui.L($"{c.Name}  ·  {old+1:00} → {target+1:00}  ·  {reason}, новые соединения",$"{c.Name}  ·  {old+1:00} → {target+1:00}  ·  {reason}, new connections");
         book.Record(text);Event(text,Card.Green);Notify(text);Save();c.Clear();next=DateTime.Now.AddSeconds(3);
         return true;
@@ -125,6 +128,7 @@ public partial class Shell{
             foreach(var item in res){
                 if(!item.HasValue)continue;
                 var (s,id,r)=item.Value;
+                Log.Probe(s,id+1,r,true);
                 if(r.Detail.Contains("429")){rateLimit=true;continue;}
                 var b=book.Sets[s];
                 b.Add(id,r.Verified?r.Ms:-2,false);
@@ -142,16 +146,27 @@ public partial class Shell{
     async Task CheckTg(TelegramBridge proxy,int gen){
         int round=mediaTest++;
         int path=round%4;
-        var tasks=dc.Select(d=>path==1&&d>0?Task.FromResult(-2):proxy.TestRoute(d,path)).ToArray();
+        var tasks=dc.Select((d,i)=>{
+            if(path==1&&d>0)return Task.FromResult(-2);
+            var series=book.Sets[i+3];
+            var candidate=series.Stats(path,Ranking.Now);
+            var best=series.Stats(series.Winner,Ranking.Now);
+            // Back off repeatedly failing alternatives only while a fresh route is healthy.
+            if(path!=series.Winner&&candidate.Streak>=3&&candidate.Age<1800&&
+               best is {Last:>=0 and <2500,Age:<900})return Task.FromResult(-2);
+            return proxy.TestRoute(d,path);
+        }).ToArray();
         var values=await Task.WhenAll(tasks);
         if(gen!=generation||shutting||proxy!=tg)return;
         for(int i=0;i<4;i++){
             if(values[i]==-2)continue;
             var series=book.Sets[i+3];
+            Log.Add(ActionKind.Route,Area.Telegram,values[i]<0?Outcome.Failed:values[i]>2500?Outcome.Slow:Outcome.Ok,path+1,dc[i],values[i]);
             series.Add(path,values[i],false);
             int old=series.Winner;
             int id=series.Select(old,series.Stats(old,Ranking.Now).Streak>0);
             if(old!=id){
+                Log.Add(ActionKind.Switch,Area.Telegram,Outcome.Auto,id+1,old+1,dc[i]);
                 string text=$"Telegram DC{Math.Abs((int)dc[i])}"+(dc[i]<0?Ui.L(" медиа"," media"):"")+"  →  "+Catalog.Routes[id];
                 book.Record(text);Event(text);
             }

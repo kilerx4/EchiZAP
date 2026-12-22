@@ -1,0 +1,66 @@
+name: macOS packages
+on:
+  push:
+    branches: [main]
+    paths: ["Mac/**", ".github/workflows/mac.yml", "Community.cs", "TelegramTransport.cs", "Routes.cs", "Health.cs", "Support*.cs", "ThirdParty/**"]
+    tags: ["mac-v*.*.*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            rid: osx-arm64
+          - runner: macos-15-intel
+            rid: osx-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: "8.0.425"
+      - name: Verify the native bundle, loopback and UI
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          bash Mac/package.sh "$RID"
+          test -s "dist/$RID-ui.log"
+          shasum -a 256 "dist/EchiZAP-$RID.dmg"
+      - name: Store tested disk image
+        if: startsWith(github.ref, 'refs/tags/mac-v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.rid }}
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: osx-*
+          merge-multiple: true
+      - name: Release macOS separately from the single Windows EXE
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^mac-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -s EchiZAP-osx-x64.dmg && test -s EchiZAP-osx-arm64.dmg
+          echo 'Apple Silicon — arm64. Intel — x64. Drag EchiZAP to Applications. Ad-hoc signed, no Apple notarization. Telegram relay and scoped HTTPS for Discord and YouTube. Voice UDP remains direct. See README for setup.' > notes.txt
+          echo >> notes.txt
+          sha256sum EchiZAP-osx-*.dmg >> notes.txt
+          gh release create "$GITHUB_REF_NAME" EchiZAP-osx-arm64.dmg EchiZAP-osx-x64.dmg --verify-tag --latest=false --title "EchiZAP for macOS ${GITHUB_REF_NAME#mac-}" --notes-file notes.txt
