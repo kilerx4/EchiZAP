@@ -36,11 +36,28 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          trap {
+            $reason = $_.Exception.Message -replace '[\r\n]+',' '
+            Write-Output "::error title=Windows validation::$reason"
+            foreach ($name in 'offline.log','scope-test.log') {
+              $path = Join-Path "$env:LOCALAPPDATA\EchiZAP" $name
+              if (Test-Path -LiteralPath $path) {
+                foreach ($line in (Get-Content -LiteralPath $path -Tail 6)) {
+                  $note = ($line -replace '^\s+at .*','').Trim()
+                  if ($note) { Write-Output "::error title=${name}::$($note.Substring(0,[Math]::Min(250,$note.Length)))" }
+                }
+              }
+            }
+            exit 1
+          }
           $project = [xml](Get-Content EchiZAP.csproj -Raw)
           if ($env:RELEASE_TAG -ne "v$($project.Project.PropertyGroup.Version)") { throw 'Tag and project version differ' }
           $dir = Join-Path $env:RUNNER_TEMP 'publish'
-          dotnet publish EchiZAP.csproj -c Release -r win-x64 --self-contained true -o $dir
-          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          dotnet publish EchiZAP.csproj -c Release -r win-x64 --self-contained true -o $dir | Tee-Object -Variable build
+          if ($LASTEXITCODE -ne 0) {
+            $hint = $build | Where-Object { $_ -match 'error [A-Z]+[0-9]+' } | Select-Object -First 1
+            throw "Build failed $hint"
+          }
           $files = @(Get-ChildItem $dir -File)
           if ($files.Count -ne 1 -or $files[0].Name -ne 'EchiZAP.exe') { throw 'Unexpected release contents' }
           $job = Start-Process -FilePath $files[0].FullName -ArgumentList '--offline' -WindowStyle Hidden -PassThru
@@ -51,7 +68,7 @@ jobs:
           $check = Start-Process -FilePath $files[0].FullName -ArgumentList '--check-scope' -WindowStyle Hidden -PassThru
           if (!$check.WaitForExit(60000) -or $check.ExitCode -ne 0) { throw 'Driver filter tests failed' }
           $scope = Get-Content "$env:LOCALAPPDATA\EchiZAP\scope-test.log"
-          if ($scope[-1] -ne 'DONE' -or $scope -notcontains 'OK 798 synthetic IPv4/IPv6 packet decisions' -or $scope -notcontains 'OK 1498 extra DNS, DoH, TLS, QUIC, UDP and direction decisions' -or $scope -notcontains 'OK 210 split handshake and encrypted record decisions' -or $scope -notcontains 'OK 77 exclusions on other adapters') { throw 'Missing scope checks' }
+          if ($scope[-1] -ne 'DONE' -or $scope -notcontains 'OK 309 exact YouTube IP, adjacent Google, DNS failure decisions' -or $scope -notcontains 'OK 798 synthetic IPv4/IPv6 packet decisions' -or $scope -notcontains 'OK 1498 extra DNS, DoH, TLS, QUIC, UDP and direction decisions' -or $scope -notcontains 'OK 210 split handshake and encrypted record decisions' -or $scope -notcontains 'OK 77 exclusions on other adapters') { throw 'Missing scope checks' }
           $scope
       - name: Publish one verified asset
         shell: pwsh
