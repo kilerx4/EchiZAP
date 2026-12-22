@@ -4,11 +4,12 @@ using System.Threading;
 using System.Threading.Tasks;
 namespace EchiZAP;
 internal static class CommunityTests{
-    internal static async Task Live(){
+    internal static async Task Live(bool save=false){
+        if(save&&!Options.Read().Community){Environment.ExitCode=1;return;}
         Directory.CreateDirectory(Options.Home);
         string log=Path.Combine(Options.Home,"pool-test.log");
         File.WriteAllText(log,"");
-        string home=Directory.CreateDirectory(Path.Combine(Options.Home,"test-"+Guid.NewGuid().ToString("N"))).FullName;
+        string home=save?Options.Home:Directory.CreateDirectory(Path.Combine(Options.Home,"test-"+Guid.NewGuid().ToString("N"))).FullName;
         void Print(string text)=>File.AppendAllText(log,text+"\n");
         try{
             var wire=Wire.Detect()??throw new IOException();
@@ -30,11 +31,13 @@ internal static class CommunityTests{
                 }
             }
             Print("DONE");
-        }catch(Exception e){Print("FAIL "+e.GetType().Name);}
+        }catch(Exception e){Print("FAIL "+e.GetType().Name);Environment.ExitCode=1;}
         finally{
             string cache=Path.Combine(home,"public-pool.bin");
-            if(File.Exists(cache))File.Delete(cache);
-            Directory.Delete(home);
+            if(!save){
+                if(File.Exists(cache))File.Delete(cache);
+                Directory.Delete(home);
+            }
         }
     }
 }

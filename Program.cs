@@ -7,6 +7,8 @@ using System.Windows;
 namespace EchiZAP;
 static class Program{
     [STAThread] public static void Main(string[] args){
+        SecureDns.Configure(Options.Read().ProtectedDns);
+        if(args.Length==1&&args[0]=="--check-dns"){SecureDns.Check().GetAwaiter().GetResult();return;}
         if(args.Length==1&&args[0]=="--check-update"){ReleaseFeed.Probe().GetAwaiter().GetResult();return;}
         Ui.Load(args);
         AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{
@@ -27,7 +29,7 @@ static class Program{
             }catch{Environment.ExitCode=1;}
             return;
         }
-        if(args.Length==1 && args[0]=="--check-pool"){CommunityTests.Live().GetAwaiter().GetResult();return;}
+        if(args.Length==1 && args[0] is "--check-pool" or "--refresh-pool"){CommunityTests.Live(args[0]=="--refresh-pool").GetAwaiter().GetResult();return;}
         if(args.Length==1 && args[0]=="--check-startup"){Startup.Test();return;}
         if(args.Length==1 && args[0]=="--diagnose"){BridgeTests.Diagnose().GetAwaiter().GetResult();return;}
         if(Array.IndexOf(args,"--offline")>=0){Offline.Run().GetAwaiter().GetResult();return;}

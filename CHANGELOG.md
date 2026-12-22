@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.4.0 · Windows
+
+[Скачать и прочитать изменения / Download and release notes](releases/v2.4.0.md) · [Проверки / Tests](TESTS.md)
+
+В настройках появился защищённый DNS с автоматическим выбором сервера по задержке. Настройки Windows и браузера сохраняются. Резерв Telegram включается отдельно.
+
+Settings now show the selected DNS over HTTPS provider and latency. EchiZAP automatically retries through other encrypted resolvers. Public Telegram proxies remain opt-in.
+
 ## 2.3.1 · Windows
 
 [Скачать и прочитать изменения / Download and release notes](releases/v2.3.1.md) · [Проверки / Tests](TESTS.md)

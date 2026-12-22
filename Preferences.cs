@@ -22,7 +22,8 @@ public partial class Shell{
             FontFamily=FontFamily,FontSize=14,Icon=Icon,ShowInTaskbar=false};
         dialog.Resources[typeof(Button)]=Resources[typeof(Button)];
         var body=new StackPanel{Margin=new(24,18,24,16)};
-        dialog.Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var layout=new DockPanel{Background=dialog.Background};
+        dialog.Content=layout;
         TextBlock Text(string text,double size=13,string color="#BEB5CC"){
             var line=new TextBlock{Text=text,Foreground=Card.B(color),FontSize=size,TextWrapping=TextWrapping.Wrap,Margin=new(0,3,0,7)};
             body.Children.Add(line);return line;
@@ -43,6 +44,13 @@ public partial class Shell{
         var notices=Option(L("Уведомлять о профилях и новых версиях в фоне","Notify me of profile changes and updates in the background"),prefs.Notify);
         var autoCheck=Option(L("Проверять обновления EchiZAP на GitHub","Check GitHub for EchiZAP updates"),prefs.AutoCheck);
         Text(L("При запуске и каждые 6 часов. Загрузка и перезапуск только по кнопке «Обновить».","At launch and every 6 hours. Click Update to download and restart."));
+        var secure=Option(L("Защищённый DNS только для EchiZAP","Secure DNS for EchiZAP only"),prefs.ProtectedDns);
+        var dnsStatus=Text("",13,"#B1EBD3");
+        void PaintDns()=>dnsStatus.Text=secure.IsChecked!=prefs.ProtectedDns?L("Применится при сохранении","Applies when saved"):
+            (prefs.ProtectedDns?"DNS over HTTPS · ":"")+SecureDns.Status;
+        secure.Click+=(_,_)=>PaintDns();PaintDns();
+        Text(L("Автовыбор по задержке. При сбое — другой защищённый сервер. DNS Windows и браузера не меняется.",
+            "Selects by latency and retries over HTTPS only. Windows and browser DNS stay unchanged."));
         var quiet=Option(L("Экономить трафик фоновых проверок","Reduce background check traffic"),prefs.Quiet);
         Text(L("Проверять доступные сервисы раз в минуту вместо 22 секунд, резервные профили — в три раза реже.","Check healthy services every minute instead of every 22 seconds. Probe alternatives one third as often."));
         var logging=Option(L("Записывать диагностику за 24 часа","Keep diagnostics for 24 hours"),prefs.Logging);
@@ -55,12 +63,15 @@ public partial class Shell{
         void PaintPool(){
             var pool=tg?.Pool;
             refresh.IsEnabled=pool!=null&&!pool.Checking&&community.IsChecked==true;
-            status.Text=pool==null?L("Для запуска включите резерв, сохраните и выберите Авто.","Enable fallback, save and select Auto to start.") :
+            status.Text=pool==null&&preview?L("В режиме проверки резерв не запускается.","Fallback is inactive during UI tests."):
+                pool==null&&prefs.Community&&community.IsChecked==true&&!running?
+                L("На паузе · проверка возобновится после запуска","Paused · checks resume on start"):
+                pool==null?L("Для запуска включите резерв, сохраните и выберите Авто.","Enable fallback, save and select Auto to start.") :
                 (pool.Checking?L("Проверка… ","Checking… "):pool.FeedError?L("Лента недоступна · ","Feed unavailable · "):"")+
                 L($"В ленте {pool.Found}  ·  работают {pool.Working} из {pool.Saved} сохранённых",$"Found {pool.Found}  ·  {pool.Working} working of {pool.Saved} saved");
         }
         var tick=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-        tick.Tick+=(_,_)=>PaintPool();dialog.Closed+=(_,_)=>tick.Stop();
+        tick.Tick+=(_,_)=>{PaintPool();PaintDns();};dialog.Closed+=(_,_)=>tick.Stop();
         dialog.Loaded+=(_,_)=>{if(!preview)tick.Start();};PaintPool();
         refresh.Click+=async (_,_)=>{
             if(tg?.Pool is not {} pool)return;
@@ -84,7 +95,9 @@ public partial class Shell{
         };
         var err=Text("",12,Card.Red);
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
-        body.Children.Add(buttons);
+        buttons.Margin=new(24,10,24,14);
+        DockPanel.SetDock(buttons,Dock.Bottom);layout.Children.Add(buttons);
+        layout.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         var cancel=new Button{Content=L("Отмена","Cancel"),IsCancel=true,Margin=new(0,0,9,0)};
         var save=new Button{Content=L("Сохранить","Save"),IsDefault=true,Foreground=Card.B("#172922"),Background=Card.B("#B1EBD3")};
         buttons.Children.Add(cancel);buttons.Children.Add(save);
@@ -92,8 +105,10 @@ public partial class Shell{
         save.Click+=(_,_)=>{
             try{
                 if(canStart && (automatic.IsChecked==true)!=started)Startup.Set(!started);
-                var updated=new Options(trayOnly.IsChecked==true,notices.IsChecked==true,quiet.IsChecked==true,logging.IsChecked==true,community.IsChecked==true,autoCheck.IsChecked==true);
-                updated.Save();prefs=updated;updates.Configure(prefs.AutoCheck);
+                var updated=new Options(trayOnly.IsChecked==true,notices.IsChecked==true,quiet.IsChecked==true,logging.IsChecked==true,community.IsChecked==true,autoCheck.IsChecked==true,secure.IsChecked==true);
+                updated.Save();
+                if(updated.ProtectedDns!=prefs.ProtectedDns){SecureDns.Configure(updated.ProtectedDns);nextVideo=default;}
+                prefs=updated;updates.Configure(prefs.AutoCheck);
                 Log.On(!preview&&prefs.Logging);LogSettings();
                 tg?.ConfigureCommunity(prefs.Community&&!preview&&cards[2].Rule.Mode==0,folder);
                 Request();nextRace=nextTg=default;

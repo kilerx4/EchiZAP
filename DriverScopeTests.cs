@@ -69,7 +69,7 @@ internal static class DriverScopeTests {
             async Task<(string host,IPAddress[] ips)> Resolve(string host){
                 try{
                     await slots.WaitAsync(timeout.Token);
-                    try{return (host,await Dns.GetHostAddressesAsync(host+".",timeout.Token));}
+                    try{return (host,await SecureDns.Lookup(host,timeout.Token,true));}
                     finally{slots.Release();}
                 }catch{return(host,Array.Empty<IPAddress>());}
             }

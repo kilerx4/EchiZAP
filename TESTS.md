@@ -2,6 +2,16 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.4.0 · Windows · App-only DNS over HTTPS
+
+The offline suite includes 19 DNS checks for compressed names, CNAMEs, TTL, A and AAAA, malformed or unrelated records, private addresses, ranking, coalescing, caching, cancellation, cooldown, failover and failure with every provider offline.
+
+- **--check-dns** measures three HTTPS providers and resolves five fixed service names. The local run returned IPv4 results for all five. Server choice varies by network and time.
+- **--check-sites** on one snapshot found 0/74 matching control addresses and 0/24 for DNS and release servers. Eight shared addresses for www.googleapis.com also served youtubei.googleapis.com. Application and domain gates remain necessary.
+- **--check-pool** found 40 candidates, tested eight and confirmed five. DC2 and DC4 both passed a fresh confirmation through the loopback relay. This command uses temporary storage. **--refresh-pool** writes the local pool only if public fallback is enabled. Saved nodes require fresh validation at startup.
+
+The physical interface remained active alongside Happ. These checks do not establish end-to-end playback, actual chat delivery or behavior with the tunnel removed. Some individual YouTube profiles timed out. The live profile switch retained the same TCP connection and received HTTP 204 before and after the switch.
+
 ## 2.3.1 · Windows · Google and YouTube
 
 68 offline checks and 2,892 synthetic driver decisions passed. The extra 309 cases cover 96 explicit IPv4/IPv6 addresses, adjacent addresses and DNS failure. The empty YouTube filter started successfully and a repeat lookup returned the same rule. A separate Windows provider test returned all eight current redirector addresses. The optional **--check-sites** command uses only fixed public DNS names and does not include dynamic cache entries.
@@ -34,7 +44,7 @@ All 18 YouTube, API and Googlevideo handshakes selected the YouTube profile. Non
 | **Checks/windows.ps1** | Builds two disposable, unprivileged WinExe fixtures. Rejects corrupt bytes, mismatched versions and downgrade. Simulates launch failure, verifies the restored EXE, then relaunches into the newer version, preserving pause, checking the portable copy and cleaning the backup. |
 | **Mac/package.sh** on the matching architecture | Builds and checks the signed bundle and image. Mounts the DMG read-only, verifies the bundle, simulates a failed swap into a disposable location, then checks the real GUI startup handshake. The fixture never activates live services. |
 | Windows **--check-scope** | 2,583 WinDivert decisions using the actual generated filters. Includes seven combinations of enabled services, inbound and outbound traffic, IPv4/IPv6, DNS, DNS over TLS, QUIC, discovery, generic STUN, segmented TLS and a second interface. The synthetic packets stay local. |
-| Windows **--check-sites** | Opt-in system DNS resolution for 65 fixed public hostnames and local evaluation of the resulting addresses. No URLs, DNS cache or browser history from the user are read. Only the diagnostic report is written locally. |
+| Windows **--check-sites** | Opt-in resolution through the selected resolver for 65 fixed public hostnames and local evaluation of the resulting addresses. No URLs, DNS cache or browser history from the user are read. Only the diagnostic report is written locally. |
 | Windows **--test**, **--verify-ui**, **--check-bridge** | Process and application filters, actual HTTP 204 before and after a profile change on a single TCP socket, both languages, offline update banner fixture, Telegram DC2/DC4 and media. These tests are separate from routine app checks. |
 | Mac **--offline** | Both PAC files, domain boundaries, an out-of-scope CONNECT and a mismatched TLS name refused before dialing, plus ten local HTTPS transmission patterns. |
 

@@ -34,7 +34,11 @@ internal record Wire(string Name,int Index,IPAddress Address)
     public int Candidate {get;init;}=-1;
     public System.Collections.Concurrent.ConcurrentBag<int> Ports {get;init;}=new();
     public async Task<Socket> Dial(string host,int port,CancellationToken cancel){
+#if ECHIZAP_WINDOWS
+        var ips=await SecureDns.Lookup(host,cancel);
+#else
         var ips=IPAddress.TryParse(host,out var ip)?new[]{ip}:await Dns.GetHostAddressesAsync(host.TrimEnd('.')+".",AddressFamily.InterNetwork,cancel);
+#endif
         if(!IPAddress.TryParse(host,out _)&&!ips.All(PublicNode.Public))throw new IOException("Non-public address");
         ips=ips.Distinct().Take(2).ToArray();
         if(ips.Length==0)throw new IOException(Ui.L("Нет IPv4","No IPv4"));

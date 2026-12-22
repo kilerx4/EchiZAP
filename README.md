@@ -8,7 +8,7 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.3.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.4.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Same features as the Apple Silicon build |
 
@@ -30,21 +30,29 @@ The downloader trusts GitHub over HTTPS and the maintainers of this repository. 
 4. Follow [Telegram setup](#telegram-desktop). The tray icon keeps the relay running when you close the window. Double-click to reopen or choose **Stop and exit** to quit.
 5. Use **Settings** for optional launch at Windows sign-in, tray startup, notifications, reduced background traffic and Telegram timing tests. Startup uses a scheduled task for the current Windows user with administrator privileges and a protected copy in Program Files. Starting a new release manually updates this copy.
 
+### Secure DNS on Windows
+
+Starting with 2.4.0, **Settings → Secure DNS for EchiZAP only** is on by default. It covers app probes, YouTube address discovery, Telegram proxy names, the public feed and GitHub update requests. The browser and Telegram Desktop keep their own DNS settings.
+
+EchiZAP sends three example.com queries per provider over HTTPS through the physical adapter. It compares [Google](https://developers.google.com/speed/public-dns/docs/doh), [Cloudflare](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/) and [Quad9](https://docs.quad9.net/services/). It starts as soon as one answers, updates latency estimates on live requests and repeats the comparison on demand after five minutes. Settings show the current choice. The selected provider receives the queried name. Answers stay in memory for up to their TTL or two minutes, whichever is shorter.
+
+Failed requests retry with other encrypted resolvers. If none are available, new lookups fail until recovery. Turn the option off and save to use Windows DNS. Run **EchiZAP.exe --check-dns** with secure DNS enabled to write timings and fixed service checks to %LOCALAPPDATA%\EchiZAP\dns-test.log.
+
 ### Which traffic is handled?
 
-From Windows 2.3.1, YouTube matches at most 96 exact addresses. The app resolves 17 fixed YouTube hostnames using the Windows resolver and asks Windows for address data from unexpired DNS entries under googlevideo.com. The in-memory list refreshes about once a minute. Only validated addresses from supported networks are eligible. On an empty list YouTube processing pauses. The filter can reload when addresses change. A browser using different DNS or an unseen video edge may connect directly. The shared IP limitation below still applies.
+From Windows 2.3.1, YouTube matches at most 96 exact addresses. The app resolves 17 fixed YouTube hostnames with the selected resolver and reads only live address data for those names and googlevideo.com subdomains from the Windows cache. The in-memory list refreshes about once a minute. Only validated addresses from supported networks are eligible. On an empty list YouTube processing pauses. The filter can reload when addresses change. A browser using different DNS or an unseen video edge may connect directly. The shared IP limitation below still applies.
 
 The Windows driver first checks the selected Ethernet or Wi-Fi interface, enabled services’ networks, direction, ports and packet types. Other interfaces, including a separate Happ tunnel, are excluded. If the physical adapter disappears, filtering stops. Incoming downloads, ordinary ACKs, DNS ports, standard encrypted TLS record headers and generic STUN stay out. Discord voice setup uses a separate discovery signature. Switching a service off removes its network and engine rules. Changing a strategy keeps the engine running.
 
 The Windows browser uses its normal profile. There is no system PAC, DNS override, hosts edit or global proxy. A shared IP can serve both YouTube and other Google sites. The driver may see connection setup and outgoing segments without their own TLS header. The engine requires an allowed process and a matching domain before it applies a web strategy. A missing or unrelated name passes unchanged. The lists are [Discord](Engine/hosts.txt), [YouTube](Engine/youtube.txt) and [Telegram web](Engine/tgweb.txt). The native Telegram rule also requires Telegram.exe, a [Telegram address](Engine/telegram.txt) and a matching transport. The local Telegram relay handles Telegram traffic only.
 
-To inspect the boundary, run **EchiZAP.exe --check-sites** on Windows. The command resolves a fixed list of public names with the system resolver, then evaluates sample packets locally using the bundled WinDivert filter. See %LOCALAPPDATA%\EchiZAP\sites-test.log. A candidate address alone does not mean a profile was applied. This diagnostic is opt-in. The app does not read your browsing history.
+To inspect the boundary, run **EchiZAP.exe --check-sites** on Windows. The command resolves a fixed list of public names with the selected resolver, then evaluates sample packets locally using the bundled WinDivert filter. See %LOCALAPPDATA%\EchiZAP\sites-test.log. A candidate address alone does not mean a profile was applied. This diagnostic is opt-in. The app does not read your browsing history.
 
 ### How to read the results
 
 **Rankings and history** shows the last 24 hours. The engine can test 32 HTTPS profiles per service and track nine Discord UDP profiles during actual calls. Checks use separate sockets. Unconfirmed probes stay out of scoring. Auto weighs recent latency, failures, variability and sample count. Manual HTTPS choices remain fixed.
 
-The displayed time uses the slowest new connection, including TLS and the service response. Discord checks the API and WebSocket gateway. YouTube checks its 204 endpoint, API host and Googlevideo. The card shows the slower of the first two alongside the CDN result. It also indicates a recent Googlevideo handshake without measuring incoming downloads. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples five Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter with system DNS.
+The displayed time uses the slowest new connection, including TLS and the service response. Discord checks the API and WebSocket gateway. YouTube checks its 204 endpoint, API host and Googlevideo. The card shows the slower of the first two alongside the CDN result. It also indicates a recent Googlevideo handshake without measuring incoming downloads. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples five Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter and the selected app resolver.
 
 Switches apply to new connections. Working connections keep their previous route. Network outages, a process restart or a broken stream can still require reconnection.
 

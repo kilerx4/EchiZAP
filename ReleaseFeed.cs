@@ -33,6 +33,9 @@ internal static class ReleaseFeed {
     internal static string Name=>"EchiZAP.exe";
 #endif
     static readonly HttpClient Http=new(new SocketsHttpHandler{
+#if ECHIZAP_WINDOWS
+            ConnectCallback=SecureDns.Connect,UseProxy=false,
+#endif
         AllowAutoRedirect=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(8),
         PooledConnectionLifetime=TimeSpan.FromMinutes(5)
     }){Timeout=Timeout.InfiniteTimeSpan,DefaultRequestHeaders={{"User-Agent","EchiZAP/"+SupportLog.Version}}};

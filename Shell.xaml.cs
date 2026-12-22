@@ -266,6 +266,7 @@ public partial class Shell:Window{
                 if(pending||!running||shutting)return;
                 bool changedAdapter=detected==null?wire!=null:!detected.SameLink(wire)||network!=Catalog.Network(detected);
                 if(changedAdapter){
+                    if(wire!=null)SecureDns.Configure(prefs.ProtectedDns);
                     wire=detected;videoScope="false";nextVideo=default;
                     Log.Add(ActionKind.Network,Area.App,wire==null?Outcome.NoNetwork:Outcome.Connected);
                     foreach(var c in cards)c.Clear();

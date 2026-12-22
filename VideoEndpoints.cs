@@ -19,11 +19,12 @@ internal static class VideoEndpoints {
         if(!OperatingSystem.IsWindows()||Interlocked.Exchange(ref reading,1)!=0)return [];
         var values=new List<IPAddress>();
         try{
-            // The provider returns only live address data for rotating Googlevideo edges.
+            // Include the browser's live YouTube addresses even if its own DNS differs.
             // No hostnames, unrelated entries, browser profiles or cache dump.
             dynamic locator=Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator",true)!)!;
             dynamic svc=locator.ConnectServer(".",@"root\StandardCimv2");
-            dynamic rows=svc.ExecQuery("SELECT Data FROM MSFT_DNSClientCache WHERE Entry LIKE '%.googlevideo.com' AND (Type=1 OR Type=28) AND TimeToLive>0");
+            var exact=string.Join(" OR ",Names.Select(n=>"Entry='"+n+"'"));
+            dynamic rows=svc.ExecQuery("SELECT Data FROM MSFT_DNSClientCache WHERE (Entry LIKE '%.googlevideo.com' OR "+exact+") AND (Type=1 OR Type=28) AND TimeToLive>0");
             foreach(dynamic row in rows){
                 string? address=row.Properties_.Item("Data").Value as string;
                 if(IPAddress.TryParse(address,out var ip)&&CaptureScope.IsGoogle(ip))values.Add(ip);
@@ -39,7 +40,7 @@ internal static class VideoEndpoints {
         async Task<IPAddress[]> Lookup(string host){
             try{
                 await slots.WaitAsync(limit.Token).ConfigureAwait(false);
-                try{return await Dns.GetHostAddressesAsync(host+".",limit.Token).WaitAsync(limit.Token).ConfigureAwait(false);}
+                try{return await SecureDns.Lookup(host,limit.Token,true).WaitAsync(limit.Token).ConfigureAwait(false);}
                 finally{slots.Release();}
             }catch{return [];}
         }

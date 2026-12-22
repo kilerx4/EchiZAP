@@ -28,6 +28,7 @@ internal static class Offline {
         try{
             SupportTests.Run(Check);
             await UpdateTests.Run(Check);
+            await DnsTests.Run(Check);
             Check(CaptureScope.Filter(new[]{-1,-1,-1},7)=="false","empty scope when services are off");
             Check(Engine.Build(new[]{0,0,0},0)==""&&CaptureScope.Filter(new[]{0,0,0},-1)=="false","no physical adapter means no traffic");
             var outsiders=new[]{"127.0.0.1","0.0.0.0","192.168.3.1","::1","::ffff:142.251.155.17","2a00:1450::1%12","8.8.8.8","176.114.124.24"};
@@ -77,7 +78,7 @@ internal static class Offline {
                 try{await Connector.First(new[]{1,2},30,async(p,c)=>{await Task.Delay(200,c);return new Sample(p);},timeout.Token);throw new Exception("not cancelled");}
                 catch(OperationCanceledException){Check(true,"cancel all pending routes");}
             }
-            var prefs=new Options(false,false,true,false,true,false);
+            var prefs=new Options(false,false,true,false,true,false,false);
             Check(System.Text.Json.JsonSerializer.Deserialize<Options>("{\"Tray\":false,\"Notify\":true,\"Quiet\":true}")==new Options(false,true,true,true,false),"upgrade from 2.1 keeps private defaults");
             Check(System.Text.Json.JsonSerializer.Deserialize<Options>(System.Text.Json.JsonSerializer.Serialize(prefs))==prefs,"settings round trip");
             await TelegramBridge.Bulk(Check,Print);

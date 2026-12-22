@@ -62,7 +62,11 @@ internal sealed record PublicNode(string Host,int Port,string Secret){
     }
     internal async Task<TgUpstream> Connect(Wire wire,CancellationToken cancel){
         if(Parse($"https://t.me/proxy?server={Host}&port={Port}&secret={Secret}")!=this)throw new IOException();
+#if ECHIZAP_WINDOWS
+        var ips=await SecureDns.Lookup(Host,cancel);
+#else
         var ips=IPAddress.TryParse(Host,out var ip)?new[]{ip}:await Dns.GetHostAddressesAsync(Host+".",AddressFamily.InterNetwork,cancel);
+#endif
         if(ips.Length==0||!ips.All(Public))throw new IOException();
         var secret=Convert.FromHexString(Secret);
         var key=secret.Length==16?secret:secret[1..17];
@@ -145,6 +149,9 @@ internal sealed class Community:IDisposable {
     }
     static async Task<string> Fetch(CancellationToken cancel){
         using var http=new HttpClient(new SocketsHttpHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false,
+#if ECHIZAP_WINDOWS
+            ConnectCallback=SecureDns.Connect,
+#endif
             AutomaticDecompression=DecompressionMethods.All}){MaxResponseContentBufferSize=1500000,Timeout=TimeSpan.FromSeconds(12)};
         http.DefaultRequestHeaders.UserAgent.ParseAdd("EchiZAP/2.2");
         return await http.GetStringAsync(Source,cancel);
