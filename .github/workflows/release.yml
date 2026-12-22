@@ -2,6 +2,9 @@ name: Windows release
 on:
   push:
     tags: ["v*.*.*"]
+    branches: [main]
+    paths: [".github/release-version"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -14,6 +17,15 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Resolve release tag
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { (Get-Content .github/release-version -Raw).Trim() }
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid version' }
+          git checkout --detach "refs/tags/$tag"
+          if ($LASTEXITCODE -ne 0) { throw 'Missing release tag' }
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: "8.0.425"
@@ -22,7 +34,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $project = [xml](Get-Content EchiZAP.csproj -Raw)
-          if ($env:GITHUB_REF_NAME -ne "v$($project.Project.PropertyGroup.Version)") { throw 'Tag and project version differ' }
+          if ($env:RELEASE_TAG -ne "v$($project.Project.PropertyGroup.Version)") { throw 'Tag and project version differ' }
           $dir = Join-Path $env:RUNNER_TEMP 'publish'
           dotnet publish EchiZAP.csproj -c Release -r win-x64 --self-contained true -o $dir
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
@@ -41,7 +53,7 @@ jobs:
           $exe = Join-Path $env:RUNNER_TEMP 'publish/EchiZAP.exe'
           $sha = (Get-FileHash $exe -Algorithm SHA256).Hash
           $notes = "Windows x64 · RU / EN. Скачайте EchiZAP.exe и запустите от имени администратора. Оставьте исходное имя файла. SHA-256 $sha"
-          gh release create $env:GITHUB_REF_NAME $exe --verify-tag --title "EchiZAP $env:GITHUB_REF_NAME" --notes $notes
+          gh release create $env:RELEASE_TAG $exe --verify-tag --title "EchiZAP $env:RELEASE_TAG" --notes $notes
           if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
-          $assets = @(gh release view $env:GITHUB_REF_NAME --json assets --jq '.assets[].name')
+          $assets = @(gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name')
           if ($assets.Count -ne 1 -or $assets[0] -ne 'EchiZAP.exe') { throw 'Unexpected release asset' }
