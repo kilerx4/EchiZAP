@@ -1,0 +1,103 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Diagnostics;
+using System.Collections;
+using System.Resources;
+namespace EchiZAP;
+internal static class Offline {
+    sealed class Sample(int id):IDisposable{
+        internal readonly int Id=id;
+        internal bool Closed;
+        public void Dispose()=>Closed=true;
+    }
+    public static async Task Run(){
+        string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EchiZAP");
+        Directory.CreateDirectory(folder);
+        string log=Path.Combine(folder,"offline.log");File.WriteAllText(log,"");
+        void Print(string s)=>File.AppendAllText(log,s+Environment.NewLine);
+        void Check(bool success,string label){
+            if(!success)throw new Exception(label);
+            Print("OK "+label);
+        }
+        try{
+            var asm=typeof(Offline).Assembly;
+            using var resources=new ResourceReader(asm.GetManifestResourceStream("EchiZAP.g.resources")!);
+            var portrait=resources.Cast<DictionaryEntry>().Single(x=>x.Key.ToString()=="portrait.png");
+            using var stream=(Stream)portrait.Value!;
+            Check(Convert.ToHexString(SHA256.HashData(stream))=="418B671CBFC9BA1C6DA73692D2429C9E01ED6D5FA267C68F8F2427DB011DF1DE","portrait byte-for-byte");
+            Check(asm.GetManifestResourceNames().Count(n=>n.StartsWith("Notice/"))>=9,"bundled notices");
+            Ui.En=false;Check(Catalog.Names.Length==32 && Catalog.Voices.Length==9,"RU catalog");
+            Ui.En=true;Check(Catalog.Names.Length==32 && Catalog.Voices.Length==9 && Catalog.Names.Concat(Catalog.Voices).Concat(Catalog.Routes).All(s=>s.All(c=>c<1024||c>1279)),"EN catalog");
+            Check(VpnRoutes.Describe(0,5,0,"").StartsWith("No VPN"),"physical route");
+            Check(VpnRoutes.Describe(5,0,0,"Happ")=="VPN on · Happ","active VPN");
+            Check(VpnRoutes.Describe(1,4,0,"Happ").StartsWith("VPN split"),"split routes");
+            Check(VpnRoutes.Describe(0,1,1,"")=="VPN unknown","unknown route");
+            Print("Windows: "+VpnRoutes.Read());
+            var late=new Sample(0);
+            using(var fast=await Connector.First(new[]{0,1},10,async (id,ct)=>{
+                if(id==0){await Task.Delay(150);return late;}return new Sample(id);
+            },default)){
+                Check(fast.Id==1,"fast fallback wins");
+                await Task.Delay(250);
+                Check(late.Closed&&!fast.Closed,"losing socket disposed");
+            }
+            int started=0;
+            using(var first=await Connector.First(new[]{0,1,2},40,(id,ct)=>{Interlocked.Increment(ref started);return Task.FromResult(new Sample(id));},default)){
+                await Task.Delay(110);Check(started==1,"no duplicate dial when fast");
+            }
+            try{await Connector.First(new[]{2,3},1,(p,c)=>Task.FromException<Sample>(new IOException()),default);throw new Exception("false success");}catch(IOException){Check(true,"all routes unavailable");}
+            using(var timeout=new CancellationTokenSource(30)){
+                try{await Connector.First(new[]{1,2},30,async(p,c)=>{await Task.Delay(200,c);return new Sample(p);},timeout.Token);throw new Exception("not cancelled");}
+                catch(OperationCanceledException){Check(true,"cancel all pending routes");}
+            }
+            var prefs=new Options(false,false,true);
+            Check(System.Text.Json.JsonSerializer.Deserialize<Options>(System.Text.Json.JsonSerializer.Serialize(prefs))==prefs,"settings round trip");
+            await TelegramBridge.Bulk(Check,Print);
+            Print("DONE");
+        }catch(Exception e){Print("FAIL "+e);Environment.ExitCode=1;}
+    }
+}
+
+internal sealed partial class TelegramBridge {
+    internal static async Task Bulk(Action<bool,string> check,Action<string> print){
+        using var lifetime=new CancellationTokenSource(15000);
+        var ct=lifetime.Token;
+        using var bridge=new TelegramBridge(new Wire("Loopback",1,IPAddress.Loopback),null);
+        using var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
+        int port=((IPEndPoint)listener.LocalEndpoint).Port;
+        using var origin=new TcpClient();
+        await origin.ConnectAsync(IPAddress.Loopback,port,ct);using var up=await listener.AcceptTcpClientAsync(ct);
+        using var client=new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback,port,ct);using var down=await listener.AcceptTcpClientAsync(ct);
+        using var server=TgUpstream.ForTest(up.GetStream());
+        using var relay=new TgPipe(-2,0xdddddddd);
+        using var outgoing=new TgPipe(-2,0xdddddddd);
+        using var source=new TransportCipher(relay.Header,null,true);
+        using var target=new TransportCipher(outgoing.Header,null,true);
+        var random=RandomNumberGenerator.GetBytes(65536);
+        var sw=Stopwatch.StartNew();
+        var pump=bridge.Pull(down.GetStream(),outgoing.Receive,relay,server,true,ct);
+        var write=Task.Run(async()=>{
+            byte[] buf=new byte[random.Length];
+            for(int i=0;i<512;i++){
+                random.CopyTo(buf,0);source.Apply(buf);
+                await origin.GetStream().WriteAsync(buf,ct);
+            }
+            origin.Client.Shutdown(SocketShutdown.Send);
+        });
+        var read=new byte[random.Length];
+        for(int i=0;i<512;i++){
+            await client.GetStream().ReadExactlyAsync(read,ct);target.Apply(read);
+            if(!read.AsSpan().SequenceEqual(random))throw new IOException("Media changed");
+        }
+        await Task.WhenAll(write,pump);
+        check(bridge.MediaBytes==33554432&&bridge.InBytes==bridge.MediaBytes,"32 MiB loopback media, byte comparison and counters");
+        print($"Loopback {268435.456/sw.Elapsed.TotalMilliseconds:F1} Mbit/s");
+    }
+}

@@ -1,0 +1,14 @@
+youtube.com
+youtu.be
+youtube-nocookie.com
+youtubei.googleapis.com
+youtube.googleapis.com
+youtubeembeddedplayer.googleapis.com
+ytimg.com
+googlevideo.com
+yt3.ggpht.com
+yt4.ggpht.com
+yt3.googleusercontent.com
+wide-youtube.l.google.com
+youtube-ui.l.google.com
+yt-video-upload.l.google.com

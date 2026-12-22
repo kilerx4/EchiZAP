@@ -1,0 +1,9 @@
+QUIC × 3|fake:blob=voice:repeats=6 fake:blob=q2:repeats=3 fake:blob=q3
+STUN + QUIC|fake:blob=stunsample:repeats=3 fake:blob=voice:repeats=3
+Google + Steam|fake:blob=q2:repeats=5 fake:blob=voice:repeats=2
+Steam 6|fake:blob=voice:repeats=6
+Steam + Google|fake:blob=voice:repeats=6 fake:blob=q2:repeats=3
+Steam + Google 3|fake:blob=voice:repeats=6 fake:blob=q3
+QUIC 2 + 3|fake:blob=q2:repeats=6 fake:blob=q3
+STUN 2 + QUIC|fake:blob=stun2:repeats=3 fake:blob=q2:repeats=3
+Прямой UDP|pass

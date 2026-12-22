@@ -1,0 +1,47 @@
+name: Windows release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: "8.0.425"
+      - name: Build one Windows executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = [xml](Get-Content EchiZAP.csproj -Raw)
+          if ($env:GITHUB_REF_NAME -ne "v$($project.Project.PropertyGroup.Version)") { throw 'Tag and project version differ' }
+          $dir = Join-Path $env:RUNNER_TEMP 'publish'
+          dotnet publish EchiZAP.csproj -c Release -r win-x64 --self-contained true -o $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          $files = @(Get-ChildItem $dir -File)
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'EchiZAP.exe') { throw 'Unexpected release contents' }
+          $job = Start-Process -FilePath $files[0].FullName -ArgumentList '--offline' -WindowStyle Hidden -PassThru
+          if (!$job.WaitForExit(60000) -or $job.ExitCode -ne 0) { throw 'Offline tests failed' }
+          $log = Get-Content "$env:LOCALAPPDATA\EchiZAP\offline.log"
+          if ($log[-1] -ne 'DONE') { throw 'No test completion' }
+          $log | Where-Object { $_ -like 'OK *' }
+      - name: Publish one verified asset
+        shell: pwsh
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'publish/EchiZAP.exe'
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $notes = "Windows x64 · RU / EN. Скачайте EchiZAP.exe и запустите от имени администратора. Оставьте исходное имя файла. SHA-256 $sha"
+          gh release create $env:GITHUB_REF_NAME $exe --verify-tag --title "EchiZAP $env:GITHUB_REF_NAME" --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
+          $assets = @(gh release view $env:GITHUB_REF_NAME --json assets --jq '.assets[].name')
+          if ($assets.Count -ne 1 -or $assets[0] -ne 'EchiZAP.exe') { throw 'Unexpected release asset' }

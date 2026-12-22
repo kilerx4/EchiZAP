@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <DefaultItemExcludes>$(DefaultItemExcludes);bincheck/**</DefaultItemExcludes>
+  <OutputType>WinExe</OutputType>
+  <TargetFramework>net8.0-windows</TargetFramework>
+  <UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms>
+  <RuntimeIdentifier>win-x64</RuntimeIdentifier><SelfContained>true</SelfContained>
+  <PublishSingleFile>true</PublishSingleFile><IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract><EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  <ApplicationManifest>admin.manifest</ApplicationManifest>
+  <DebugType>none</DebugType><Nullable>enable</Nullable>
+  <AssemblyName>EchiZAP</AssemblyName><ApplicationIcon>EchiZAP.ico</ApplicationIcon>
+  <Version>2.1.0</Version>
+ </PropertyGroup>
+ <ItemGroup><Resource Include="Portrait.png"/><EmbeddedResource Include="Notices\*" LogicalName="Notice/%(Filename)%(Extension)" /></ItemGroup>
+ <ItemGroup><EmbeddedResource Include="Engine\*"><LogicalName>Bin/%(Filename)%(Extension)</LogicalName></EmbeddedResource></ItemGroup>
+</Project>
+

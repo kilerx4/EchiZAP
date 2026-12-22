@@ -1,0 +1,240 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Linq;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+namespace EchiZAP;
+
+internal record Wire(string Name,int Index,IPAddress Address)
+{
+    public static Wire? Detect(){
+        var adapters=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up).ToArray();
+        foreach(var n in adapters.Where(n=>n.NetworkInterfaceType==NetworkInterfaceType.Ethernet||n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)
+          .Where(n=>!Regex.IsMatch(n.Name+" "+n.Description,"happ|xray|wintun|wireguard|vpn|hyper-v|tap-windows|virtual|tailscale|tun2socks",RegexOptions.IgnoreCase))
+          .OrderBy(n=>n.NetworkInterfaceType==NetworkInterfaceType.Ethernet?0:1)){
+            var pr=n.GetIPProperties();
+            if(!pr.GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork))continue;
+            var addr=pr.UnicastAddresses.FirstOrDefault(x=>x.Address.AddressFamily==AddressFamily.InterNetwork && !x.Address.ToString().StartsWith("169.254."));
+            if(addr!=null)return new Wire(n.Name,pr.GetIPv4Properties().Index,addr.Address);
+        }
+        return null;
+    }
+    public bool SameLink(Wire? that)=>that!=null&&that.Name==Name&&that.Index==Index&&that.Address.Equals(Address);
+    public int Candidate {get;init;}=-1;
+    public System.Collections.Concurrent.ConcurrentBag<int> Ports {get;init;}=new();
+    public async Task<Socket> Dial(string host,int port,CancellationToken cancel){
+        var ips=IPAddress.TryParse(host,out var ip)?new[]{ip}:await Dns.GetHostAddressesAsync(host,AddressFamily.InterNetwork,cancel);
+        foreach(var adr in ips.Take(2)){
+            var sock=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp){NoDelay=true};
+            try{
+                sock.SetSocketOption(SocketOptionLevel.IP,(SocketOptionName)31,IPAddress.HostToNetworkOrder(Index));
+                if(Candidate<0)sock.Bind(new IPEndPoint(Address,0));
+                else{
+                    for(int i=0;;i++){
+                        try{sock.Bind(new IPEndPoint(Address,49152+Random.Shared.Next(512)*32+Candidate));break;}
+                        catch(SocketException)when(i<18){}
+                    }
+                }
+                if(Candidate>=0)Ports.Add(((IPEndPoint)sock.LocalEndPoint!).Port);
+                await sock.ConnectAsync(adr,port,cancel);
+                if(((IPEndPoint)sock.LocalEndPoint!).Address.Equals(Address))return sock;
+                throw new IOException(Ui.L("Другой маршрут","Route changed"));
+            }catch(SocketException){sock.Dispose();if(adr.Equals(ips[^1]))throw;}
+             catch{sock.Dispose();throw;}
+        }
+        throw new IOException(Ui.L("Нет IPv4","No IPv4"));
+    }
+}
+internal record Sample(int Ms,string Error=""){
+    public bool Ok=>Ms>=0;
+    public string Label=>Ok?Ms+Ui.L(" мс"," ms"):Error;
+}
+internal record Report(Sample Front,Sample Data,string First,string Second,bool Verified=true){
+    public bool Ok=>Front.Ok && Data.Ok;
+    public int Ms=>Ok?Math.Max(Front.Ms,Data.Ms):-1;
+    public string Detail=>First+"  "+Front.Label+"    ·    "+Second+"  "+Data.Label;
+}
+internal static class Probes{
+    static async Task<Sample> Check(Wire wire,string url){
+        var sw=Stopwatch.StartNew();
+        using var cts=new CancellationTokenSource(5500);
+        try{
+            if(url.StartsWith("tcp:")){
+                using var s=await wire.Dial(url[4..],443,cts.Token);
+            }else{
+                using var handler=new SocketsHttpHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false,
+                    ConnectCallback=async (ctx,ct)=>new NetworkStream(await wire.Dial(ctx.DnsEndPoint.Host,ctx.DnsEndPoint.Port,ct),true)};
+                using var client=new HttpClient(handler);
+                using var req=new HttpRequestMessage(HttpMethod.Get,url);
+                req.Headers.UserAgent.ParseAdd("EchiZAP/2.0");
+                bool ws=url.StartsWith("https://gateway.");
+                if(ws){
+                    req.Headers.Connection.Add("Upgrade");
+                    req.Headers.TryAddWithoutValidation("Upgrade","websocket");
+                    req.Headers.TryAddWithoutValidation("Sec-WebSocket-Version","13");
+                    req.Headers.TryAddWithoutValidation("Sec-WebSocket-Key",Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)));
+                }
+                using var res=await client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,cts.Token);
+                int status=(int)res.StatusCode;
+                if(ws && status!=101)return new(-1,"WS "+status);
+                if(status>=400 && !(url.Contains("googlevideo.com") && status is 404 or 403))
+                    return new(-1,"HTTP "+status);
+                if(url.EndsWith("generate_204") && status!=204)return new(-1,"HTTP "+status);
+                if(url.EndsWith("/gateway")){
+                    var buf=new byte[512]; var stream=await res.Content.ReadAsStreamAsync(cts.Token);
+                    int n=await stream.ReadAtLeastAsync(buf,buf.Length,false,cts.Token);
+                    if(!Encoding.UTF8.GetString(buf,0,n).Contains("wss://"))return new(-1,Ui.L("ответ API","API response"));
+                }
+            }
+            return new((int)sw.ElapsedMilliseconds);
+        }catch(OperationCanceledException){return new(-1,Ui.L("таймаут","timeout"));}
+        catch(HttpRequestException e){return new(-1,e.HttpRequestError switch{HttpRequestError.NameResolutionError=>"DNS",HttpRequestError.SecureConnectionError=>"TLS",_=>Ui.L("нет связи","offline")});}
+        catch(SocketException){return new(-1,Ui.L("нет TCP","no TCP"));}
+        catch(Exception){return new(-1,Ui.L("нет ответа","no response"));}
+    }
+    public static async Task<Report> Matched(int svc,Wire wire,int id){
+        long before=Environment.TickCount64;
+        var w=wire with{Candidate=id,Ports=new()};
+        var report=await Measure(svc,w);
+        await Task.Delay(65);
+        return report with{Verified=w.Ports.Distinct().Count(p=>Engine.Seen(p,before))>=2};
+    }
+    public static async Task<Report> Measure(int svc,Wire wire){
+        var pair=svc switch{
+           0=>("https://discord.com/api/v10/gateway","https://gateway.discord.gg/?v=10&encoding=json","API",Ui.L("Шлюз","Gateway")),
+           1=>("https://www.youtube.com/generate_204","https://redirector.googlevideo.com/","YouTube","CDN • TLS"),
+           _=>("https://web.telegram.org/","tcp:149.154.167.50","Web",Ui.L("ЦОД • TCP","DC • TCP"))
+        };
+        var s=await Task.WhenAll(Check(wire,pair.Item1),Check(wire,pair.Item2));
+        return new(s[0],s[1],pair.Item3,pair.Item4);
+    }
+}
+internal class Policy{
+    public int Profile,Mode; // 0 auto, -1 disabled, positive manual
+    public int Effective=>Mode switch{0=>Profile,-1=>-1,_=>Mode-1};
+}
+internal sealed class Voice{
+    static readonly string Folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"discord","logs");
+    sealed class Tail(string file){
+        long pos=-1; DateTime created;
+        public IEnumerable<string> Lines(){
+            string p=Path.Combine(Folder,file); if(!File.Exists(p))yield break;
+            using var f=new FileStream(p,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+            var birth=File.GetCreationTimeUtc(p);
+            if(f.Length<pos||pos<0||created!=birth){pos=Math.Max(0,f.Length-260000);created=birth;}
+            if(f.Length==pos)yield break;
+            f.Position=Math.Max(pos,f.Length-350000);
+            using var reader=new StreamReader(f);
+            string? line;
+            while((line=reader.ReadLine())!=null)yield return line;
+            pos=f.Position;
+        }
+    }
+    readonly Tail main=new("renderer_js.log"), rtc=new("discord-webrtc_0");
+    static readonly Regex rx=new(@"audio ssrc: (\d+), packets received: (\d+), lost: (-?\d+), audio frames normal: (\d+)");
+    static readonly Regex send=new(@"packets sent: (\d+).*packets failed to send: (\d+)");
+    readonly Dictionary<string,(int pkt,int normal,int lost)> counters=new();
+    DateTime connected,stats,lastRx,lastAudio,trying,gateFail,switched,highSince,now;
+    int tx,failed,sendAtRx,wsErrors; DateTime sendFailure;
+    public bool Live,Stall,Issue,VoiceBad,CanSwitch,Silent;
+    public string Status=Ui.L("Вне звонка","No active call");
+    public int Rtt;
+    public DateTime Connected=>connected;
+    public double Loss{get;private set;}
+    public double Variation{get;private set;}
+    int incoming,missing,lossSeries; DateTime lastLoss;
+    public bool Fresh=>Live && (now-stats).TotalSeconds<27;
+    public bool Heard=>Fresh && (now-lastAudio).TotalSeconds<20;
+    public int JitterBuffer{get;private set;}
+    public string Quality=>Fresh?Ui.L($"RTT {Rtt} мс   ·   разброс {Variation:F0} мс   ·   потери {Loss:F1}%   ·   буфер {JitterBuffer} мс",$"RTT {Rtt} ms   ·   variation {Variation:F0} ms   ·   loss {Loss:F1}%   ·   buffer {JitterBuffer} ms"):Ui.L("Здесь появятся данные при входе в голосовой канал.","Voice metrics will appear when you join a call.");
+
+    public void Switched(){switched=now;gateFail=default;wsErrors=0;highSince=default;}
+    static DateTime Time(string line)=>line.Length>24 && DateTime.TryParseExact(line.Substring(1,23),"yyyy-MM-dd HH:mm:ss.fff",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var t)?t:default;
+    public void ConsumeMain(string line,DateTime t){
+        if(line.Contains("[GatewaySocket]")){
+           if(line.Contains("[CONNECTED]")||line.Contains("[RESUMED]")||line.Contains("[READY]")){gateFail=default;wsErrors=0;}
+           else if(line.Contains("[WS CLOSED]")||line.Contains("[CONNECT]")){
+               if(gateFail==default)gateFail=t; wsErrors++;
+           }
+        }
+        if(!line.Contains(", default)] RTC connection state:"))return;
+        if(line.EndsWith("=> RTC_CONNECTED")){
+            Live=true;connected=t;lastRx=t;lastAudio=stats=trying=highSince=sendFailure=default;Rtt=tx=sendAtRx=failed=JitterBuffer=lossSeries=incoming=missing=0;lastLoss=default;Variation=Loss=0;counters.Clear();
+        }else if(line.EndsWith("=> DISCONNECTED")||line.EndsWith("=> RTC_DISCONNECTED")){
+            Live=false;trying=default;stats=default;
+        }else if(trying==default)trying=t;
+    }
+    public void ConsumeRtc(string line,DateTime t){
+        if(!line.Contains("[default]") || t<connected)return;
+        if(line.Contains("Inbound stats")){
+            var m=rx.Match(line);if(!m.Success)return;
+            var key=m.Groups[1].Value;
+            int p=int.Parse(m.Groups[2].Value),n=int.Parse(m.Groups[4].Value);
+            counters.TryGetValue(key,out var old);
+            if(p>old.pkt){lastRx=t;sendAtRx=tx;}
+            if(n>old.normal)lastAudio=t;
+            int lost=int.Parse(m.Groups[3].Value);
+            if(p>=old.pkt){incoming+=p-old.pkt;missing+=Math.Max(0,lost-old.lost);}
+            counters[key]=(p,n,lost);stats=t;
+        }else if(line.Contains("Inbound audio delay stats")){
+            var jb=Regex.Match(line,@"jitter buffer: (\d+)");
+            if(jb.Success)JitterBuffer=int.Parse(jb.Groups[1].Value);
+        }else if(line.Contains("Outbound audio stats")){
+            var m=send.Match(line);if(m.Success){
+                tx=int.Parse(m.Groups[1].Value);int current=int.Parse(m.Groups[2].Value);
+                if(current-failed>5)sendFailure=t;failed=current;stats=t;
+            }
+        }else if(line.Contains("Transport stats")){
+            var m=Regex.Match(line,@"rtt: (\d+)");if(m.Success){
+                int ms=int.Parse(m.Groups[1].Value);
+                if(Rtt>0)Variation=.7*Variation+.3*Math.Abs(ms-Rtt);
+                Rtt=ms;
+                if(incoming+missing>0){
+                    Loss=100d*missing/(incoming+missing);
+                    lossSeries=Loss>=8&&incoming+missing>=30?lossSeries+1:0;
+                    lastLoss=t;incoming=missing=0;
+                }
+                if(Rtt>=650){if(highSince==default)highSince=t;}else highSince=default;
+                stats=t;
+            }
+        }
+    }
+    public void Inspect(DateTime at){
+        now=at; bool fresh=now-stats<TimeSpan.FromSeconds(26);
+        if(fresh && !Live){Live=true;connected=stats;}
+        bool waiting=trying!=default && (now-trying).TotalSeconds is >35 and <130;
+        bool gate=wsErrors>1 && (now-gateFail).TotalSeconds is >30 and <150;
+        Silent=Live && fresh && counters.Count>0 && (now-lastRx).TotalSeconds>=35 && tx-sendAtRx>100;
+        Stall=Live && fresh && ((lossSeries>=2 && (now-lastLoss).TotalSeconds<25) || (highSince!=default && (now-highSince).TotalSeconds>25) || (now-sendFailure).TotalSeconds<24);
+        VoiceBad=waiting || Stall || (Silent && (now-lastRx).TotalSeconds>=55 && switched<connected);
+        Issue=VoiceBad || gate;
+        CanSwitch=Issue && (now-switched).TotalMinutes>2;
+        Status=waiting?Ui.L("Голос · долгое подключение","Voice · connection delayed"):!Live?(trying!=default?Ui.L("Голос · подключение","Voice · connecting"):Ui.L("Вне звонка","No active call")):
+            !fresh?Ui.L("Голос · нет свежих данных","Voice · no recent data"):Silent?Ui.L("Голос · нет входящих пакетов","Voice · no incoming packets"):
+            (now-lastAudio).TotalSeconds<17?Ui.L("Голос · идут аудиокадры","Voice · receiving audio frames"):Ui.L("Голос · ждём речь","Voice · waiting for speech");
+        if(Stall)Status=Ui.L("Голос · сбой передачи","Voice · transport error");
+        if(Live&&fresh&&Rtt>0)Status+="  /  "+Rtt+Ui.L(" мс"," ms");
+    }
+    public void Read(){
+        var at=DateTime.Now;
+        if(!Process.GetProcessesByName("Discord").AnyAndDispose()){
+            Live=Issue=VoiceBad=CanSwitch=Stall=Silent=false;Status=Ui.L("Discord закрыт","Discord is closed");trying=gateFail=stats=default;wsErrors=0;return;
+        }
+        try{
+            foreach(var l in main.Lines()){var t=Time(l);if((at-t).TotalMinutes<8)ConsumeMain(l,t);}
+            foreach(var l in rtc.Lines()){var t=Time(l);if((at-t).TotalSeconds<85)ConsumeRtc(l,t);}
+            Inspect(at);
+        }catch{Status=Ui.L("Голос · журнал недоступен","Voice · log unavailable");Issue=VoiceBad=CanSwitch=Silent=false;}
+    }
+}
+internal static class Ext{
+    internal static bool AnyAndDispose(this Process[] all){foreach(var p in all)p.Dispose();return all.Length>0;}
+}

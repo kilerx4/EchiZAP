@@ -1,0 +1,32 @@
+Fake + SNI|fake:blob=fake_default_tls:tcp_seq=-10000:repeats=6 multisplit:pos=1,midsld
+Overlap 681|multisplit:pos=1:seqovl=681:seqovl_pattern=hello:ip_id=zero
+Fake + overlap|fake:blob=hello:tcp_seq=-10000:repeats=3 multisplit:pos=1:seqovl=681:seqovl_pattern=hello
+Дробление SNI 568|multisplit:pos=1,host,midsld:seqovl=568:seqovl_pattern=hello
+Обратный SNI 2|multidisorder:pos=sld+1,midsld+1,endhost-1
+Метка домена 620|multisplit:pos=midsld:seqovl=620:seqovl_pattern=hello
+Первый байт|multisplit:pos=1
+Обратный байт|multidisorder:pos=1
+TLS заголовок 681|multisplit:pos=1,5,8:seqovl=681:seqovl_pattern=hello:ip_id=zero
+TLS + обратный SLD|fake:blob=hello:tcp_seq=-10000:repeats=2 multidisorder:pos=sld+1,midsld+1
+Fake с повтором|fake:blob=fake_default_tls:tcp_seq=-10000:repeats=4
+Fake с ACK|fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:repeats=6
+TLS с ACK 620|fake:blob=hello:tcp_seq=-10000:tcp_ack=-66000 multisplit:pos=1,midsld:seqovl=620:seqovl_pattern=hello
+Обратный overlap SNI|multidisorder:pos=host+1,midsld:seqovl=2:seqovl_pattern=hello
+Двойное дробление|multisplit:pos=1,sld+1,midsld+1:seqovl=568:seqovl_pattern=hello
+Overlap 620|multisplit:pos=1,midsld:seqovl=620:seqovl_pattern=hello:ip_id=zero
+Fake split 568|fakedsplit:pos=1,sld+1:tcp_seq=-10000:seqovl=568:seqovl_pattern=hello
+Fake disorder|fakeddisorder:pos=2:tcp_seq=-10000
+Host split|hostfakesplit:tcp_seq=-10000
+Двойной TLS|fake:blob=hello:tcp_seq=-10000:repeats=2 multisplit:pos=1,5,host+1
+GD · по 2 байта|multisplit:pos=2
+GD · обратный 2|multidisorder:pos=2
+GD · seq + обратный|fake:blob=hello:tcp_seq=-10000:tcp_ack=-66000 multidisorder:pos=2
+GD · сумма + обратный|fake:blob=hello:badsum multidisorder:pos=2
+GD · два fake|fake:blob=hello:tcp_seq=-10000:tcp_ack=-66000 fake:blob=hello:badsum multidisorder:pos=2
+GD · seq + split|fake:blob=hello:tcp_seq=-10000:tcp_ack=-66000 multisplit:pos=2
+Один fake + SNI|fake:blob=hello:tcp_seq=-10000 multidisorder:pos=host+1
+Домен и конец 681|multisplit:pos=1,sld+1,endhost-1:seqovl=681:seqovl_pattern=hello
+Flow · seq|fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=6
+Обратный с ACK|fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:repeats=3 multidisorder:pos=sld+1,midsld+1
+Обратное дробление SLD|multidisorder:pos=sld+1,midsld+1
+Прямой TLS|pass

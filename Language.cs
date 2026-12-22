@@ -1,0 +1,97 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+namespace EchiZAP;
+
+internal static class Ui {
+    internal static bool En;
+    static string Pref=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EchiZAP","language.txt");
+    internal static string L(string ru,string en)=>En?en:ru;
+    internal static void Load(string[] args){
+        try{En=File.Exists(Pref)?File.ReadAllText(Pref)=="en":System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="ru";}catch{}
+        if(args.Contains("--en"))En=true;
+        if(args.Contains("--ru")||args.Contains("--test"))En=false;
+    }
+    internal static void Save()=>File.WriteAllText(Pref,En?"en":"ru");
+    internal static string TranslateLog(string line){
+        foreach(var (ru,en) in new[]{("выше рейтинг","higher ranking"),("резерв","backup"),("новые соединения","new connections"),(" медиа"," media"),("основной узел","main host"),("напрямую","direct"),("Голос","Voice"),("для следующего подключения. Текущий звонок сохранён.","on next connection. The current call is preserved.")})
+            line=En?line.Replace(ru,en):line.Replace(en,ru);
+        return line;
+    }
+}
+internal static class VpnRoutes {
+    [DllImport("iphlpapi.dll")]static extern uint GetBestInterface(uint address,out uint index);
+    internal static string Describe(int tunnels,int direct,int other,string name){
+        if(tunnels>0&&direct+other>0)return Ui.L("VPN частично","VPN split")+" · "+name;
+        if(tunnels>0)return Ui.L("VPN включён","VPN on")+" · "+name;
+        if(other>0||direct==0)return Ui.L("VPN не определён","VPN unknown");
+        return Ui.L("Без VPN по маршрутам IPv4","No VPN on checked IPv4 routes");
+    }
+    internal static string Read(){
+        try{
+            var adapters=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up && n.Supports(NetworkInterfaceComponent.IPv4)).ToArray();
+            int tunnel=0,direct=0,other=0;string name="";
+            foreach(string address in new[]{"1.1.1.1","8.8.8.8","149.154.167.220","149.154.167.51","149.154.167.91"}){
+                if(GetBestInterface(BitConverter.ToUInt32(IPAddress.Parse(address).GetAddressBytes()),out uint ix)!=0){other++;continue;}
+                var n=adapters.FirstOrDefault(x=>x.GetIPProperties().GetIPv4Properties()?.Index==ix);
+                if(n==null){other++;continue;}
+                if(n.NetworkInterfaceType==NetworkInterfaceType.Tunnel || Regex.IsMatch(n.Name+" "+n.Description,@"happ|xray|wintun|wireguard|vpn|tap-windows|tailscale|tun2socks|amnezia|sing-box|zerotier",RegexOptions.IgnoreCase)){
+                    tunnel++;name=n.Name.Contains("happ",StringComparison.OrdinalIgnoreCase)?"Happ":n.Name;
+                }else if(n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211)direct++;
+                else other++;
+            }
+            return Describe(tunnel,direct,other,name);
+        }catch{return Describe(0,0,1,"");}
+    }
+}
+public partial class Shell {
+    bool localizing;
+    string vpnStatus="";
+    DateTime nextVpn;
+    async void ReadVpn(){
+        if(DateTime.Now<nextVpn)return;
+        nextVpn=DateTime.Now.AddSeconds(6);
+        bool lang=Ui.En;
+        var result=await Task.Run(VpnRoutes.Read);
+        if(!shutting&&lang==Ui.En){vpnStatus=result;Paint();}
+    }
+    void ToggleLocale(object sender,RoutedEventArgs e){
+        Ui.En=!Ui.En;
+        if(!preview)try{Ui.Save();}catch{Event(Ui.L("Ошибка записи языка","Could not save language"));}
+        bool show=inspector?.IsVisible==true;
+        inspector?.Close();
+        Localize();
+        if(show)Details(sender,e);
+        nextVpn=default;ReadVpn();UpdateRates();voice.Read();Paint();Request();
+    }
+    void Localize(){
+        localizing=true;
+        try{
+            PrefsButton.ToolTip=Ui.L("Настройки","Settings");
+            System.Windows.Automation.AutomationProperties.SetName(PrefsButton,PrefsButton.ToolTip.ToString());
+            tray.ContextMenuStrip!.Items[3].Text=Ui.L("Настройки","Settings");
+            Locale.Content=Ui.En?"RU":"EN";Locale.ToolTip=Ui.En?"Русский":"English";
+            UiLabel0.Text=Ui.L("последняя проверка","last checked");
+            UiLabel1.Text=Ui.L("Сервисы","Services");
+            UiLabel2.Text=Ui.L("Время нового подключения · два адреса на сервис","New connection times · two endpoints per service");
+            UiLabel3.Text=Ui.L("События","Events");
+            UiLabel4.Text=Ui.L("За этот сеанс","Current session");
+            UiLabel5.Text=Ui.L("Закрытие окна сворачивает программу в трей","Closing this window minimizes to the system tray");
+            OpenRank.Content=Ui.L("Рейтинг и история  →","Rankings and history  →");
+            TgConnect.ToolTip=Ui.L("Проверьте адрес 127.0.0.1 и подтвердите прокси в Telegram","Check 127.0.0.1 and confirm the proxy in Telegram");
+            var menu=tray.ContextMenuStrip!.Items;
+            menu[0].Text=Ui.L("Открыть EchiZAP","Open EchiZAP");
+            menu[1].Text=Ui.L("Проверить сейчас","Check now");
+            menu[5].Text=Ui.L("Остановить и выйти","Stop and exit");
+            foreach(var c in cards)c.Localize();
+            raceText=Ui.L("Подготовка профилей","Preparing profiles");
+            nextRace=default;
+        }finally{localizing=false;}
+    }
+}

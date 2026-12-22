@@ -1,0 +1,14 @@
+bin/
+obj/
+bincheck/
+.vs/
+*.user
+*.log
+*.tmp
+*.pdb
+*.zip
+active.cfg
+network-*.json
+modes-*.json
+loopback.bin
+/EchiZAP.exe

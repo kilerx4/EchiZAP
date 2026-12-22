@@ -1,0 +1,41 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.IO.Pipes;
+using System.Threading.Tasks;
+using System.Windows;
+namespace EchiZAP;
+static class Program{
+    [STAThread] public static void Main(string[] args){
+        Ui.Load(args);
+        if(args.Length==1 && args[0]=="--check-startup"){Startup.Test();return;}
+        if(args.Length==1 && args[0]=="--diagnose"){BridgeTests.Diagnose().GetAwaiter().GetResult();return;}
+        if(Array.IndexOf(args,"--offline")>=0){Offline.Run().GetAwaiter().GetResult();return;}
+        if(args.Length==1 && args[0]=="--latency"){BridgeTests.Run(true).GetAwaiter().GetResult();return;}
+        if(args.Length==1 && args[0]=="--check-bridge"){BridgeTests.Run().GetAwaiter().GetResult();return;}
+        using var singleton = new Mutex(true,@"Local\EchiZAP_Desktop_19",out bool first);
+        if(!first){
+            try{using var client=new NamedPipeClientStream(".","EchiZAPOpen19",PipeDirection.Out);client.Connect(900);client.WriteByte(1);}catch{}
+            return;
+        }
+        try{
+            if(args.Length==1 && args[0]=="--recheck"){Tests.VerifyBest().GetAwaiter().GetResult();return;}
+            if(args.Length==1 && args[0]=="--bench"){Tests.Bench().GetAwaiter().GetResult();return;}
+            if(args.Length==1 && args[0]=="--test"){Tests.Run().GetAwaiter().GetResult();return;}
+            var app=new Application();
+            var shell=new Shell(Array.IndexOf(args,"--verify-ui")>=0,args.Length==1 && args[0]=="--open-telegram");
+            _=Task.Run(async ()=>{
+                try{while(true){
+                    await using var server=new NamedPipeServerStream("EchiZAPOpen19",PipeDirection.In,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
+                    await server.WaitForConnectionAsync();
+                    using var cancel=new CancellationTokenSource(1500);
+                    var b=new byte[1];
+                    if(await server.ReadAsync(b,cancel.Token)==1 && b[0]==1)await shell.Dispatcher.InvokeAsync(shell.OpenWindow);
+                }}catch{}
+            });
+            app.Run(shell);
+        }catch(Exception e){
+            MessageBox.Show(e.Message,"EchiZAP", MessageBoxButton.OK,MessageBoxImage.Error);
+        }
+    }
+}

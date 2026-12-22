@@ -1,0 +1,168 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+namespace EchiZAP;
+static class Tests{
+    public static string Log=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EchiZAP","test.log");
+    public static async Task VerifyBest(){
+        string folder=Path.GetDirectoryName(Log)!;Directory.CreateDirectory(folder);
+        string file=Path.Combine(folder,"round2.log");File.WriteAllText(file,"");
+        void Print(string t)=>File.AppendAllText(file,t+Environment.NewLine);
+        try{
+            Engine.Install();using var engine=new Engine();
+            int[] current={0,15,0};Engine.SetRules(current);
+            var wire=Wire.Detect()!;
+            await engine.Switch(Engine.Build(current));
+            string cache=Path.Combine(folder,"network-"+Catalog.Network(wire)+".json");
+            var log=Journal.Read(cache);
+            int[] seeds={14,15,3,1,8,2,27,29};
+            foreach(int i in seeds){
+                var r=await Task.WhenAll(Probes.Matched(0,wire,i),Probes.Matched(1,wire,i));
+                Print($"{i+1} {r[0].Ms} {r[1].Ms} {r[0].Verified} {r[1].Verified}");
+                if(r.Any(x=>x.Detail.Contains("429")))break;
+                for(int n=0;n<2;n++)log.Sets[n].Add(i,r[n].Verified?r[n].Ms:-2,false);
+                await Task.Delay(1500);
+            }
+            for(int n=0;n<2;n++){
+                var best=log.Sets[n].Table(32).FirstOrDefault(x=>x.Wins>=2&&x.Last>=0);
+                if(best!=null)log.Sets[n].Winner=best.Id;
+                Print("best "+n+" "+(log.Sets[n].Winner+1));
+            }
+            log.Save(cache);Print("DONE");
+        }catch(Exception e){Print(e.ToString());}
+    }
+    public static async Task Bench(){
+        string folder=Path.GetDirectoryName(Log)!;Directory.CreateDirectory(folder);
+        string file=Path.Combine(folder,"bench.log");File.WriteAllText(file,"");
+        void Print(string t)=>File.AppendAllText(file,t+Environment.NewLine);
+        try{
+            Engine.Install();using var engine=new Engine();
+            int[] current={0,1,0};Engine.SetRules(current);
+            var wire=Wire.Detect()!;
+            await engine.Switch(Engine.Build(current));int pid=engine.Pid;
+            Print("Engine "+pid);
+            string cache=Path.Combine(folder,"network-"+Catalog.Network(wire)+".json");
+            var log=Journal.Read(cache);
+            for(int i=0;i<32;i++){
+                var r=await Task.WhenAll(Probes.Matched(0,wire,i),Probes.Matched(1,wire,i));
+                Print($"{i+1} {r[0].Ms} {r[1].Ms} {r[0].Verified} {r[1].Verified} {r[0].Detail}   {r[1].Detail}");
+                if(Engine.LastError!=""){Print(Engine.LastError);Engine.LastError="";continue;}
+                if(pid!=engine.Pid)throw new IOException("unexpected PID");
+                if(r.Any(x=>x.Detail.Contains("429")))break;
+                for(int n=0;n<2;n++)log.Sets[n].Add(i,r[n].Verified?r[n].Ms:-2,false);
+                await Task.Delay(1300);
+            }
+            for(int n=0;n<2;n++){
+                var best=log.Sets[n].Table(32).FirstOrDefault(x=>x.Wins>0&&x.Last>=0);
+                if(best!=null)log.Sets[n].Winner=best.Id;
+            }
+            log.Save(cache);
+            Print("end pid "+engine.Pid);
+        }catch(Exception e){Print(e.ToString());}
+    }
+    public static async Task Run(){
+        Directory.CreateDirectory(Path.GetDirectoryName(Log)!);File.WriteAllText(Log,"");
+        void Print(string s)=>File.AppendAllText(Log,s+Environment.NewLine);
+        void Assert(bool b,string s){if(!b)throw new Exception(s);Print("OK "+s);}
+        try{
+            Engine.Install(); var t=DateTime.Now;
+            var ranks=new Ranking();
+            ranks.Add(0,170,true);ranks.Add(0,160,true);ranks.Add(1,80,false);
+            Assert(ranks.Select(0)==0,"keep healthy after one candidate");
+            for(int j=0;j<3;j++)ranks.Add(0,-1,true);
+            Assert(ranks.Select(0)==1,"switch to working backup");
+            Assert(ranks.Select(1)==1,"cooldown");
+            var manual=new Policy{Mode=32};Assert(manual.Effective==31,"fixed");
+            manual.Mode=-1;Assert(manual.Effective==-1,"disabled");
+            Assert(Catalog.Names.Length==32 && Catalog.Voices.Length==9,"catalog");
+            var v=new Voice();
+            v.ConsumeMain("[RTCConnection(1, default)] RTC connection state: RTC_CONNECTING => RTC_CONNECTED",t);
+            v.ConsumeRtc("[default] Inbound stats for user: 1, audio ssrc: 2, packets received: 5, lost: 0, audio frames normal: 7",t);
+            v.Inspect(t);Assert(v.Status.Contains("аудиокадры"),"voice");
+            v.ConsumeRtc("[default] Outbound audio stats packets sent: 200, packets failed to send: 0",t.AddSeconds(60));
+            v.Inspect(t.AddSeconds(61));Assert(v.CanSwitch,"stalled voice");v.Switched();
+            v.Inspect(t.AddSeconds(62));Assert(!v.CanSwitch,"no repeat on silence");
+            var quality=new Voice();
+            quality.ConsumeMain("[RTCConnection(1, default)] RTC connection state: RTC_CONNECTING => RTC_CONNECTED",t);
+            for(int j=1;j<=3;j++){
+                var at=t.AddSeconds(10*j);
+                quality.ConsumeRtc($"[default] Inbound stats for user: 1, audio ssrc: 2, packets received: {j*80}, lost: {j*20}, audio frames normal: {j*138}",at);
+                quality.ConsumeRtc($"[default] Transport stats for user: 1, rtt: {100*j} [ms]",at);
+                quality.Inspect(at);
+            }
+            Assert(quality.Loss==20 && quality.Variation>0 && quality.Stall,"packet loss and RTT fluctuation");
+            var recent=new Ranking();recent.Add(0,840,true);recent.Add(0,875,true);recent.Add(1,225,false);recent.Add(1,201,false);
+            Assert(recent.Select(0)==1,"proactive promotion");
+            var blocked=new Ranking();
+            blocked.Add(3,120,false);blocked.Add(3,-1,false);blocked.Add(4,-2,false);
+            Assert(blocked.Select(1,true)==1 && blocked.Stats(4,Ranking.Now).Count==0,"ignore failed and unverified reserve");
+            var slow=new Ranking();
+            slow.Add(1,2700,true);slow.Add(1,3000,true);slow.Add(4,170,false);
+            Assert(slow.Select(1)==1,"two slow responses do not force switch");
+            slow.Add(1,2700,true);
+            Assert(slow.Select(1)==4,"three slow responses promote reserve");
+            var close=new Ranking();
+            for(int j=0;j<4;j++){close.Add(0,200,true);close.Add(1,174,false);}
+            Assert(close.Select(0)==0,"keep profile for small speed improvements");
+            var connecting=new Voice();
+            connecting.ConsumeMain("[RTCConnection(1, default)] RTC connection state: DISCONNECTED => RTC_CONNECTING",t);
+            connecting.Inspect(t.AddSeconds(41));
+            Assert(connecting.CanSwitch && !connecting.Live && connecting.VoiceBad,"voice connection timeout before first packet");
+            var mixed=new Journal();mixed.Sets[0].Add(1,125,false);
+            Assert(mixed.Sets.Skip(1).All(s=>s.Samples.Count==0),"seven independent groups");
+            Assert(!new Ranking().Samples.Any(),"new network has no history");
+            var stale=new Ranking();stale.Samples.Add(new Tick(Ranking.Now-2000,1,1,false));
+            Assert(stale.Select(0,true)==0,"ignore stale backup");
+            Assert(new[]{0,1,2}.All(i=>Engine.Build(new[]{i,i,i})==Engine.Build(new[]{0,1,0})),"stable engine arguments");
+            Assert(Engine.Build(new[]{-1,-1,-1})=="","all disabled");
+            using var e=new Engine();
+            var wire=Wire.Detect()??throw new Exception("No adapter");
+            Print(wire.Name);Assert(wire.SameLink(wire with{Ports=new(),Candidate=5}),"network unchanged by diagnostic sockets");
+            for(int i=0;i<3;i++){
+                Engine.SetRules(new[]{i,i,i});var a=Engine.Build(new[]{i,i,i});Assert(a.Split(" --new ").All(s=>s.Contains("--filter-applist=")),"app filters "+i);
+                await e.Switch(a);Print("started "+e.Pid);
+                var reports=await Task.WhenAll(Enumerable.Range(0,2).Select(n=>Probes.Matched(n,wire,i)));
+                foreach(var r in reports)Print(r.Detail);
+            }
+            await e.Switch("");Assert(!e.Alive,"stop");
+            for(int i=0;i<3;i++){var a=new[]{-1,-1,-1};a[i]=2;await Engine.Validate(Engine.Build(a));}
+            await KeepAlive(e,wire,Print);
+            Print("DONE");
+        }catch(Exception ex){Print(ex.ToString());}
+    }
+
+    static async Task KeepAlive(Engine e,Wire wire,Action<string> print){
+        int[] current={0,3,0};
+        var a=Engine.Build(current).Replace("--applist=probe:EchiZAP.exe","--applist=probe:NoPulseTest.exe").Replace("--applist=web:","--applist=web:EchiZAP.exe,").Replace("--lua-init=@pulse.lua","--lua-init=pl_selftest=true --lua-init=@pulse.lua");
+        Engine.SetRules(current);
+        await e.Switch(a);
+        int pid=e.Pid;
+        int connections=0;
+        using var handler=new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false,ConnectCallback=async (ctx,ct)=>{
+            connections++;return new NetworkStream(await wire.Dial(ctx.DnsEndPoint.Host,ctx.DnsEndPoint.Port,ct),true);
+        }};
+        using var web=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(6)};
+        const string url="https://www.youtube.com/generate_204";
+        using var response=await web.GetAsync(url);response.EnsureSuccessStatusCode();if((int)response.StatusCode!=204)throw new IOException("unexpected status");
+        await Task.Delay(150);
+        print("Initial selection "+Engine.Hot);
+        if(Engine.Hot!="2:4")throw new IOException("wrong initial profile "+Engine.Hot);
+        Engine.SetRules(new[]{14,14,1},2);await e.Switch(a);
+        using var same=await web.GetAsync(url);same.EnsureSuccessStatusCode();if((int)same.StatusCode!=204)throw new IOException("unexpected status");
+        if(connections!=1||pid!=e.Pid)throw new IOException("socket replaced");
+        print("OK same TCP socket, HTTP 204 before and after, pid "+pid);
+        using var cdn=await web.GetAsync("https://redirector.googlevideo.com/",HttpCompletionOption.ResponseHeadersRead);
+        await Task.Delay(150);
+        if(Engine.Hot!="2:15")throw new IOException("wrong new profile "+Engine.Hot);
+        print("OK new connection selected "+Engine.Hot);
+        await Task.Delay(1150);
+        using var cdn2=await web.GetAsync("https://redirector.googlevideo.com/",HttpCompletionOption.ResponseHeadersRead);
+        await Task.Delay(200);
+        print("Rate sample "+Engine.Rate);
+        await e.Switch("");
+    }
+}
