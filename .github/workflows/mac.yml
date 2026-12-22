@@ -30,7 +30,13 @@ jobs:
         env:
           RID: ${{ matrix.rid }}
         run: |
-          bash Mac/package.sh "$RID"
+          set -o pipefail
+          if ! bash Mac/package.sh "$RID" 2>&1 | tee "$RUNNER_TEMP/package.log" ; then
+            tail -25 "$RUNNER_TEMP/package.log" | grep -Ei 'error|exception|invalid|fail|unable|denied|missing|format|aborted|bundle|signature|support|unknown|not found|expected|operation|argument|assert' | cut -c1-300 | while IFS= read -r line; do
+              echo "::error title=macOS build::$line"
+            done
+            exit 1
+          fi
           test -s "dist/$RID-ui.log"
           shasum -a 256 "dist/EchiZAP-$RID.dmg"
       - name: Store tested disk image

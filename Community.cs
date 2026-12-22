@@ -153,13 +153,13 @@ internal sealed class Community:IDisposable {
         if(disposed||Interlocked.Exchange(ref busy,1)!=0)return;
         var ct=life.Token;
         try{
-            bool online=false;
+            bool online;
             if(force||Now>=nextFeed){
                 try{
                     string page=testPage??await Fetch(ct).ConfigureAwait(false);
                     var list=PublicNode.Extract(page);
                     if(list.Count==0)throw new IOException();
-                    feed=list;Found=list.Count;FeedError=false;online=true;nextFeed=Now+3600;
+                    feed=list;Found=list.Count;FeedError=false;nextFeed=Now+3600;
                 }catch when(!ct.IsCancellationRequested){FeedError=true;nextFeed=Now+900;}
             }
             List<PublicNode> batch;

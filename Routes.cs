@@ -32,6 +32,7 @@ internal static class Connector {
 }
 internal sealed partial class TelegramBridge {
     internal volatile Community? Pool;
+    internal bool DiagnosticPoolOnly {get;init;}
     long nextPool;
     internal void ConfigureCommunity(bool enabled,string folder){
         if(!enabled||Pool?.Matches(Adapter)==false){
@@ -140,6 +141,7 @@ internal sealed partial class TelegramBridge {
             // Give the best direct route a head start. Never send client data twice.
             order=order.Take(1).Append(4).Concat(order.Skip(1)).ToArray();
         }
+        if(DiagnosticPoolOnly)order=node!=null?new[]{4}:Array.Empty<int>();
         var result=await Connector.First(order,360,Dial,ct);
         if(mode==0&&Choice==0&&result.PathId<4)preferred[dc]=result.PathId;
         return result;

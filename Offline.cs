@@ -57,7 +57,8 @@ internal static class Offline {
                 try{await Connector.First(new[]{1,2},30,async(p,c)=>{await Task.Delay(200,c);return new Sample(p);},timeout.Token);throw new Exception("not cancelled");}
                 catch(OperationCanceledException){Check(true,"cancel all pending routes");}
             }
-            var prefs=new Options(false,false,true);
+            var prefs=new Options(false,false,true,false,true);
+            Check(System.Text.Json.JsonSerializer.Deserialize<Options>("{\"Tray\":false,\"Notify\":true,\"Quiet\":true}")==new Options(false,true,true,true,false),"upgrade from 2.1 keeps private defaults");
             Check(System.Text.Json.JsonSerializer.Deserialize<Options>(System.Text.Json.JsonSerializer.Serialize(prefs))==prefs,"settings round trip");
             await TelegramBridge.Bulk(Check,Print);
             Print("DONE");

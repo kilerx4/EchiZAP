@@ -38,6 +38,19 @@ static class BridgeTests {
         }
         Check(pipe,result,nonce);
     }
+    internal static async Task ThroughLoopback(TelegramBridge bridge,short dc,CancellationToken cancel){
+        using var local=new TcpClient();
+        await local.ConnectAsync(IPAddress.Loopback,bridge.Port,cancel);
+        var stream=local.GetStream();
+        var key=Convert.FromHexString(bridge.Link.Split("secret=dd")[1]);
+        using var pipe=new TgPipe(dc,0xdddddddd,key);
+        await stream.WriteAsync(pipe.Header,cancel);
+        var packet=Request(pipe,out var nonce);
+        await stream.WriteAsync(packet.AsMemory(0,3),cancel);
+        await stream.WriteAsync(packet.AsMemory(3),cancel);
+        var result=new byte[44];await stream.ReadExactlyAsync(result,cancel);
+        Check(pipe,result,nonce);
+    }
     public static async Task Run(bool perf=false){
         string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EchiZAP");
         Directory.CreateDirectory(folder);
@@ -52,17 +65,7 @@ static class BridgeTests {
                 try{
                     var sw=Stopwatch.StartNew();
                     using var ct=new CancellationTokenSource(7500);
-                    using var local=new TcpClient();
-                    await local.ConnectAsync(IPAddress.Loopback,bridge.Port,ct.Token);
-                    var stream=local.GetStream();
-                    var key=Convert.FromHexString(bridge.Link.Split("secret=dd")[1]);
-                    using var pipe=new TgPipe(dc,0xdddddddd,key);
-                    await stream.WriteAsync(pipe.Header,ct.Token);
-                    var packet=Request(pipe,out var nonce);
-                    await stream.WriteAsync(packet.AsMemory(0,3),ct.Token);
-                    await stream.WriteAsync(packet.AsMemory(3),ct.Token);
-                    var result=new byte[44];await stream.ReadExactlyAsync(result,ct.Token);
-                    Check(pipe,result,nonce);
+                    await ThroughLoopback(bridge,dc,ct.Token);
                     Print("DC "+dc+" OK, "+sw.ElapsedMilliseconds+" ms");
                 }catch(Exception e){Print("DC "+dc+" "+e.GetType().Name);}
                 if(perf)await Task.Delay(420);
