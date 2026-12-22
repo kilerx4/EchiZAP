@@ -12,6 +12,18 @@ static class Program{
             SupportLog.Current.Add(ActionKind.Crash,Area.App,e.ExceptionObject is Exception ex?SupportLog.Error(ex):Outcome.Unknown);
             SupportLog.Current.Stop(false);
         };
+        if(args.Length==1 && args[0]=="--check-scope"){
+            try{
+                Directory.CreateDirectory(Options.Home);
+                using var output=new StreamWriter(Path.Combine(Options.Home,"scope-test.log"));
+                try{
+                    Engine.Install();
+                    DriverScopeTests.Run((ok,label)=>{if(!ok)throw new IOException(label);output.WriteLine("OK "+label);}).GetAwaiter().GetResult();
+                    output.WriteLine("DONE");
+                }catch(Exception e){output.WriteLine(e.Message);Environment.ExitCode=1;}
+            }catch{Environment.ExitCode=1;}
+            return;
+        }
         if(args.Length==1 && args[0]=="--check-pool"){CommunityTests.Live().GetAwaiter().GetResult();return;}
         if(args.Length==1 && args[0]=="--check-startup"){Startup.Test();return;}
         if(args.Length==1 && args[0]=="--diagnose"){BridgeTests.Diagnose().GetAwaiter().GetResult();return;}

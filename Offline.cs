@@ -27,6 +27,14 @@ internal static class Offline {
         }
         try{
             SupportTests.Run(Check);
+            Check(CaptureScope.Filter(new[]{-1,-1,-1})=="false","empty scope when services are off");
+            for(int mask=1;mask<=7;mask++){
+                int[] modes={(mask&1)-1,(mask>>1&1)-1,(mask>>2&1)-1};
+                string gate=CaptureScope.Filter(modes);
+                Check(Engine.Build(modes).Contains("--wf-raw-filter=\""+gate+"\"")&&gate.Contains("remoteAddr")&&
+                    gate.Contains("162.159.128.0")==((mask&1)!=0)&&gate.Contains("142.250.0.0")==((mask&2)!=0)&&
+                    gate.Contains("149.154.160.0")==((mask&4)!=0),"service scope "+mask);
+            }
             var asm=typeof(Offline).Assembly;
             using var resources=new ResourceReader(asm.GetManifestResourceStream("EchiZAP.g.resources")!);
             var portrait=resources.Cast<DictionaryEntry>().Single(x=>x.Key.ToString()=="portrait.png");

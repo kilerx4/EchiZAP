@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.2.1 · Windows
+
+[Что нового / Full notes](releases/v2.2.1.md) · [Download](https://github.com/kilerx4/EchiZAP/releases/tag/v2.2.1)
+
+Исправили задержки при открытии Авито и других сайтов. Драйвер проверяет сети включённых сервисов до перехвата. Добавили 798 проверок фильтра.
+
+Fixed connection delays on unrelated sites. The driver now checks the selected services’ destination networks before interception. Added 798 packet checks.
+
 ## 2.2.0 · Windows
 
 [Что нового / Full notes](releases/v2.2.0.md) · [Download](https://github.com/kilerx4/EchiZAP/releases/tag/v2.2.0)

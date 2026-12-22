@@ -8,7 +8,7 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.2.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.2.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.2.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.2.0) | Same features as the Apple Silicon build |
 
@@ -19,6 +19,12 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 3. Select **EN** at the top and leave each service on **Auto**. Wait for the first checks. Reopen an existing page or rejoin a voice channel if needed. Changing language keeps the current routes.
 4. Follow [Telegram setup](#telegram-desktop). The tray icon keeps the relay running when you close the window. Double-click to reopen or choose **Stop and exit** to quit.
 5. Use **Settings** for optional launch at Windows sign-in, tray startup, notifications, reduced background traffic and Telegram timing tests. Startup uses a scheduled task for the current Windows user with administrator privileges and a protected copy in Program Files. Starting a new release manually updates this copy.
+
+### Which traffic is handled?
+
+Starting with Windows 2.2.1 the driver first checks the active services’ network ranges and ports. The process and host rules still apply inside the engine. Discord voice discovery and STUN use separate UDP rules. Other networks skip the driver’s interception path. This avoids delays on unrelated sites such as Avito.
+
+Shared CDN addresses can serve unrelated hosts too. A new endpoint outside the bundled address ranges goes directly to the network. A service enable or disable action rebuilds the capture filter. Automatic strategy changes within the same selection keep the engine running.
 
 ### How to read the results
 

@@ -83,7 +83,7 @@ internal sealed class Engine : IDisposable
         Web("web","--hostlist=tgweb.txt",4);
         Web("tg","--hostlist=tgweb.txt",4);
         parts.Add("--filter-applist=tg --filter-tcp=80,443,8888 --ipset=telegram.txt --filter-l7=mtproto,unknown --out-range=-d1 --payload=mtproto_initial,unknown --lua-desync=pl_select:key=4");
-        return global+" "+string.Join(" --new ",parts);
+        return global+" --wf-raw-filter=\""+CaptureScope.Filter(active)+"\" "+string.Join(" --new ",parts);
     }
     static ProcessStartInfo Info(string args)=>new(Exe,args){WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true};
     public static async Task Validate(string args){

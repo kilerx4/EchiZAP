@@ -122,7 +122,7 @@ public partial class Shell:Window{
                 if(!startup&&!preview)try{await Task.Run(()=>{if(Startup.Enabled())Startup.Set(true);});}catch{Event(Ui.L("Не удалось обновить автозапуск","Could not refresh startup task"),Card.Amber);}
                 ready=true;running=!Environment.GetCommandLineArgs().Contains("--paused");pending=true;
                 if(!running)Log.Add(ActionKind.Pause);
-                Event(Ui.L("EchiZAP 2.2.0  ·  Правила применяются к новым соединениям.","EchiZAP 2.2.0  ·  Rules apply to new connections."));
+                Event(Ui.L("EchiZAP 2.2.1  ·  Правила применяются к новым соединениям.","EchiZAP 2.2.1  ·  Rules apply to new connections."));
                 timer.Start();ReadVpn();Step();
             }catch(Exception e){Problem(e);ready=true;timer.Start();}
         };

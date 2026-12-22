@@ -76,7 +76,7 @@
   </Border>
   <Grid Margin="0,6,0,8"><TextBlock x:Name="UiLabel3" Text="События" FontSize="17" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><TextBlock x:Name="UiLabel4" FontSize="12" Foreground="{StaticResource dim}" Margin="0,0,12,0"/><Button x:Name="SaveLogs" Click="ExportLogs" Content="Сохранить логи" Padding="14,6" Background="#493966" FontSize="13"/></StackPanel></Grid>
   <Border CornerRadius="11" Background="#1C1923" Padding="14,9" Height="93"><ScrollViewer x:Name="History" VerticalScrollBarVisibility="Hidden" CanContentScroll="False"><StackPanel x:Name="Events"/></ScrollViewer></Border>
-  <Grid Margin="0,14,0,0"><TextBlock Foreground="{StaticResource dim}" FontSize="12" x:Name="UiLabel5" Text="Запуск вручную   ·   Закрытие окна сворачивает в трей"/><TextBlock Foreground="{StaticResource dim}" FontSize="12" HorizontalAlignment="Right" Text="avgrain   ·   EchiZAP 2.2.0   ·   Zapret2 1.0.9"/></Grid>
+  <Grid Margin="0,14,0,0"><TextBlock Foreground="{StaticResource dim}" FontSize="12" x:Name="UiLabel5" Text="Запуск вручную   ·   Закрытие окна сворачивает в трей"/><TextBlock Foreground="{StaticResource dim}" FontSize="12" HorizontalAlignment="Right" Text="avgrain   ·   EchiZAP 2.2.1   ·   Zapret2 1.0.9"/></Grid>
  </StackPanel>
  </ScrollViewer>
 </Window>

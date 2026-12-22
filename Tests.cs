@@ -69,7 +69,7 @@ static class Tests{
         void Print(string s)=>File.AppendAllText(Log,s+Environment.NewLine);
         void Assert(bool b,string s){if(!b)throw new Exception(s);Print("OK "+s);}
         try{
-            Engine.Install(); var t=DateTime.Now;
+            Engine.Install(); await DriverScopeTests.Run(Assert); var t=DateTime.Now;
             var ranks=new Ranking();
             ranks.Add(0,170,true);ranks.Add(0,160,true);ranks.Add(1,80,false);
             Assert(ranks.Select(0)==0,"keep healthy after one candidate");

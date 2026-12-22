@@ -45,6 +45,11 @@ jobs:
           $log = Get-Content "$env:LOCALAPPDATA\EchiZAP\offline.log"
           if ($log[-1] -ne 'DONE') { throw 'No test completion' }
           $log | Where-Object { $_ -like 'OK *' }
+          $check = Start-Process -FilePath $files[0].FullName -ArgumentList '--check-scope' -WindowStyle Hidden -PassThru
+          if (!$check.WaitForExit(60000) -or $check.ExitCode -ne 0) { throw 'Driver filter tests failed' }
+          $scope = Get-Content "$env:LOCALAPPDATA\EchiZAP\scope-test.log"
+          if ($scope[-1] -ne 'DONE' -or $scope -notcontains 'OK 798 synthetic IPv4/IPv6 packet decisions') { throw 'Missing scope checks' }
+          $scope
       - name: Publish one verified asset
         shell: pwsh
         env:
@@ -52,8 +57,12 @@ jobs:
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'publish/EchiZAP.exe'
           $sha = (Get-FileHash $exe -Algorithm SHA256).Hash
-          $notes = "Windows x64 · RU / EN. Download EchiZAP.exe and run as administrator. Keep the original filename. Unsigned build. Local diagnostics, one-click ZIP export, optional verified Telegram fallback and improved route checks. See README for the English and Russian guides. Скачайте EchiZAP.exe и запустите от имени администратора. Логи сохраняются на рабочий стол, резерв Telegram включается в настройках. Owner — avgrain. SHA-256 $sha"
-          gh release create $env:RELEASE_TAG $exe --verify-tag --title "EchiZAP $env:RELEASE_TAG" --notes $notes
+          $file = "releases/$env:RELEASE_TAG.md"
+          $notes = Join-Path $env:RUNNER_TEMP 'release.md'
+          $body = Get-Content -LiteralPath $file -Encoding utf8 -Raw
+          if (!$body.Contains('/download/' + $env:RELEASE_TAG + '/EchiZAP.exe')) { throw 'Missing current download link' }
+          ($body.TrimEnd() + [Environment]::NewLine + [Environment]::NewLine + "## SHA-256" + [Environment]::NewLine + [Environment]::NewLine + '- **EchiZAP.exe** — '+[char]96+$sha+[char]96) | Set-Content -Encoding utf8 -LiteralPath $notes
+          gh release create $env:RELEASE_TAG $exe --verify-tag --title "EchiZAP $env:RELEASE_TAG" --notes-file $notes
           if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
           $assets = @(gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name')
           if ($assets.Count -ne 1 -or $assets[0] -ne 'EchiZAP.exe') { throw 'Unexpected release asset' }

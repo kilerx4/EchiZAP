@@ -1,10 +1,34 @@
-# EchiZAP 2.2.0 verification
+# EchiZAP verification
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## Windows 2.2.1 · Connection scope
+
+- **--check-scope** generates the complete WinDivert filter with the bundled winws2 dry run and evaluates it on synthetic packets. All 798 decisions passed across seven enabled-service combinations, including inbound and outbound traffic, IPv4, IPv6, HTTPS, QUIC, Discord voice setup and disabled services. No synthetic packet is transmitted.
+- **--offline** covers the eight combinations including all services disabled. **--test** includes the real filter checks, a profile switch with an existing HTTP connection, and independent probes. The same TCP socket returned HTTP 204 before and after the switch. **--verify-ui** kept the engine process and profile selection during language changes.
+- **--check-bridge** returned 4/4 replies through the local Telegram relay for ordinary and media routes to DC2 and DC4.
+
+### Live comparison
+
+The test held the destination address and the physical IPv4 adapter fixed for each host. It used fresh authenticated TLS connections with no page requests, cookies or account data. Four connections per state per host, 60 in total. The order was off, 2.2.0, 2.2.1, 2.2.1, 2.2.0, off. Results are medians in milliseconds, including TCP and TLS, excluding DNS and page loading.
+
+| Host | Off | 2.2.0 | 2.2.1 |
+| --- | ---: | ---: | ---: |
+| www.avito.ru | 12 | 526 | 11.5 |
+| www.avito.st | 101.5 | 621.5 | 99 |
+| www.ozon.ru | 29.5 | 1039.5 | 28 |
+| ya.ru | 15 | 1026 | 14 |
+| www.wildberries.ru | 12.5 | 1022 | 10.5 |
+
+These figures describe one network. A separate automated request to the Avito homepage received HTTP 429 even with the engine stopped, so this test does not establish full page load time. Some YouTube profiles timed out. A live voice call was outside this test.
+
+**По-русски.** На одной сети сравнили 60 соединений, по четыре на каждый сайт в каждом режиме. В таблице приведена медиана установки TCP и TLS в миллисекундах. С исправлением время вернулось к уровню с выключенным движком. Это проверка соединения, полная загрузка страницы не измерялась. Отдельная автоматическая проверка главной Авито получила HTTP 429 даже при выключенном движке.
+
+## 2.2.0 verification
+
 Results below are a snapshot of one Windows network. Happ was detected during the UI check. Probes use a physical IPv4 interface. This is not a controlled test with every VPN disabled. No personal Telegram login, Discord voice conversation or YouTube playback was used.
 
-## Windows x64
+### Windows x64
 
 | Check | Result |
 | --- | --- |
