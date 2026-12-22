@@ -26,9 +26,9 @@ Run the switches separately. Close the ordinary instance and competing winws2 pr
 
 ## macOS preview
 
-The portable test suite covers local Telegram, log export, allowed hosts, PAC delivery, rejected CONNECT requests, route changes and lossless TLS record reassembly. The packaging workflow runs the tests and renders both languages inside the application bundle on Apple Silicon and Intel before release. See the [macOS jobs](https://github.com/kilerx4/EchiZAP/actions/workflows/mac.yml) for actual run status.
+The portable test suite covers local Telegram, log export, allowed hosts, PAC delivery, rejected CONNECT requests, route changes and a complete HTTPS exchange through each plan using a loopback test server. The packaging workflow runs the tests and renders both languages inside the application bundle on Apple Silicon and Intel before release. See the [macOS jobs](https://github.com/kilerx4/EchiZAP/actions/workflows/mac.yml) for actual run status.
 
-An early live run of the portable relay on Windows timed out for all ten Discord and YouTube patterns on this network. A Mac build or UI test does not demonstrate reachability through a particular provider. Voice UDP stays direct. The macOS version is a preview.
+An early live run of the portable relay on Windows timed out for both services on this network. Four patterns were replaced after a separate compatibility test against a Windows TLS server. A Mac build or UI test does not demonstrate reachability through a particular provider. Voice UDP stays direct. The macOS version is a preview.
 
 ## Итоги
 

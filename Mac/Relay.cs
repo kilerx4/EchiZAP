@@ -22,11 +22,16 @@ internal sealed class Relay : IDisposable {
     readonly CancellationTokenSource life=new();
     readonly SemaphoreSlim capacity=new(128);
     readonly Wire adapter;
+    readonly IPEndPoint? localFixture;
     internal int Port {get;}
     internal readonly int[] Plans=new int[2];
     internal readonly int[] Connections=new int[2];
     internal const int Count=10;
     internal string PacUrl=>"http://127.0.0.1:"+Port+"/echizap.pac";
+    internal Relay(IPEndPoint fixture):this(new Wire("fixture",1,IPAddress.Loopback)){
+        if(!IPAddress.IsLoopback(fixture.Address))throw new ArgumentException();
+        localFixture=fixture;
+    }
     internal Relay(Wire wire,int port=0){
         adapter=wire;
         listener=new TcpListener(IPAddress.Loopback,port);
@@ -70,22 +75,23 @@ internal sealed class Relay : IDisposable {
     internal static int[] Cuts(int plan,byte[] record,string host){
         int pos=record.AsSpan().IndexOf(Encoding.ASCII.GetBytes(host));
         int domain=pos>5?pos+1:6;
-        return plan switch{
-            1=>new[]{1},2=>new[]{5},3=>new[]{domain},4=>new[]{1,domain},5=>new[]{2,5,domain},6=>new[]{6},7=>new[]{domain},8=>new[]{6,domain},9=>new[]{9,domain,domain+2},_=>Array.Empty<int>()
+        int mid=pos>5?pos+host.Length/2:8;
+        int end=pos>5?pos+host.Length-1:8;
+        int[] cuts=plan switch{
+            1=>new[]{1},2=>new[]{5},3=>new[]{domain},4=>new[]{1,domain},5=>new[]{2,5,domain},
+            6=>new[]{mid},7=>new[]{domain,mid,end},8=>new[]{1,5,mid},9=>new[]{1,domain,end},_=>Array.Empty<int>()
         };
+        return cuts.Where(x=>x>0&&x<record.Length).Distinct().Order().ToArray();
     }
-    internal static IEnumerable<byte[]> Records(int plan,byte[] record,string host){
-        int pos=5;
-        foreach(int end in Cuts(plan,record,host).Append(record.Length)){
-            if(end<=pos||end>record.Length)continue;
-            int len=end-pos;
-            byte[] data=new byte[len+5];
-            Array.Copy(record,data,3);
-            data[3]=(byte)(len>>8);data[4]=(byte)len;
-            Array.Copy(record,pos,data,5,len);
-            yield return data;
-            pos=end;
+    async Task<NetworkStream> Connect(string host,CancellationToken ct){
+        if(localFixture!=null){
+            var s=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp){NoDelay=true};
+            try{await s.ConnectAsync(localFixture,ct);return new NetworkStream(s,true);}
+            catch{s.Dispose();throw;}
         }
+        var ips=await Dns.GetHostAddressesAsync(host+".",AddressFamily.InterNetwork,ct);
+        if(ips.Length==0||!ips.All(PublicNode.Public))throw new IOException();
+        return new NetworkStream(await adapter.Dial(ips[0].ToString(),443,ct),true);
     }
     async Task Run(TcpClient local,CancellationToken stop){
         using var lifeTime=CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -103,9 +109,7 @@ internal sealed class Relay : IDisposable {
             int index=Service(host);
             if(index<0){await Reply(input,"403 Forbidden","",ct);return;}
             int plan=Volatile.Read(ref Plans[index]);
-            var ips=await Dns.GetHostAddressesAsync(host+".",AddressFamily.InterNetwork,ct);
-            if(ips.Length==0||!ips.All(PublicNode.Public)){await Reply(input,"502 Bad Gateway","",ct);return;}
-            using var remote=new NetworkStream(await adapter.Dial(ips[0].ToString(),443,ct),true);
+            using var remote=await Connect(host,ct);
             await input.WriteAsync("HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray(),ct);
             byte[] prefix=new byte[5];await input.ReadExactlyAsync(prefix,ct);
             int size=256*prefix[3]+prefix[4];
@@ -113,19 +117,12 @@ internal sealed class Relay : IDisposable {
             var record=new byte[5+size];prefix.CopyTo(record,0);
             await input.ReadExactlyAsync(record.AsMemory(5),ct);
             if(record[5]!=1)return;
-            if(plan>=6){
-                foreach(var piece in Records(plan,record,host)){
-                    await remote.WriteAsync(piece,ct);
-                    await Task.Delay(10,ct);
-                }
-            }else{
-                int start=0;
-                foreach(int end in Cuts(plan,record,host)){
-                    await remote.WriteAsync(record.AsMemory(start,end-start),ct);
-                    await Task.Delay(12,ct);start=end;
-                }
-                await remote.WriteAsync(record.AsMemory(start),ct);
+            int start=0;
+            foreach(int end in Cuts(plan,record,host)){
+                await remote.WriteAsync(record.AsMemory(start,end-start),ct);
+                await Task.Delay(plan>=8?85:12,ct);start=end;
             }
+            await remote.WriteAsync(record.AsMemory(start),ct);
             Interlocked.Increment(ref Connections[index]);
             lifeTime.CancelAfter(Timeout.Infinite);
             var outgoing=input.CopyToAsync(remote,32768,ct);

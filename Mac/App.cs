@@ -99,7 +99,7 @@ internal sealed class Dashboard:Window {
             col.Children.Add(notes[i]=Text(""));
             var actions=Row();
             if(i<2){
-                var mode=new ComboBox{ItemsSource=new[]{L("Авто","Auto"),L("Прямой","Direct"),"Split 1","Split 5","SNI","Multi 2","Multi 3","TLS 1","TLS SNI","TLS 2","TLS 3"},
+                var mode=new ComboBox{ItemsSource=new[]{L("Авто","Auto"),L("Прямой","Direct"),"Split 1","Split 5","SNI","Multi 2","Multi 3","SNI ½","SNI 3","Delay 1","Delay 2"},
                     SelectedIndex=prefs.Modes[i]+1,Width=116,VerticalAlignment=VerticalAlignment.Center};
                 mode.SelectionChanged+=(_,_)=>{
                     if(mode.SelectedIndex<0)return;

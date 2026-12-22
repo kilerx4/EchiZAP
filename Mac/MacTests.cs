@@ -1,4 +1,8 @@
 using System;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -23,9 +27,51 @@ static class MacTests {
         var selector=new Selector();
         Assert(!selector.Update(-1,150,1)&&selector.Update(-1,155,2)&&selector.Plan==2,"two failures before failover");
         Assert(!selector.Update(150,140,3)&&selector.Plan==2,"no flapping");
-        var b=Encoding.ASCII.GetBytes("123456789discord.com");
-        Assert(Enumerable.Range(0,Relay.Count).Select(i=>(i>=6?"TLS":"TCP")+string.Join("-",Relay.Cuts(i,b,"discord.com"))).Distinct().Count()==Relay.Count,"ten distinct plans");
-        Assert(Enumerable.Range(6,4).All(i=>Relay.Records(i,b,"discord.com").SelectMany(x=>x.Skip(5)).SequenceEqual(b.Skip(5))),"TLS reassembly");
+        var b=Encoding.ASCII.GetBytes("12345678901234567890123456789discord.com");
+        Assert(Enumerable.Range(0,Relay.Count).Select(i=>string.Join("-",Relay.Cuts(i,b,"discord.com"))).Distinct().Count()==Relay.Count,"ten distinct plans");
+        await LocalTls();
+        Assert(true,"HTTPS and reply via all ten CONNECT plans");
+    }
+    static async Task LocalTls(){
+        using var limit=new CancellationTokenSource(30000);
+        var ct=limit.Token;
+        using var key=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var req=new CertificateRequest("CN=localhost",key,HashAlgorithmName.SHA256);
+        using var tempCert=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(10));
+        using var cert=new X509Certificate2(tempCert.Export(X509ContentType.Pfx));
+        using var target=new TcpListener(IPAddress.Loopback,0);
+        target.Start();
+        using var relay=new Relay((IPEndPoint)target.LocalEndpoint);
+        async Task Serve(){
+            using var local=await target.AcceptTcpClientAsync(ct);
+            using var ssl=new SslStream(local.GetStream());
+            await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions{ServerCertificate=cert},ct);
+            byte[] buf=new byte[4096];
+            int n=await ssl.ReadAsync(buf,ct);
+            if(!Encoding.ASCII.GetString(buf,0,n).StartsWith("GET / "))throw new Exception("HTTP request");
+            await ssl.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\npass"u8.ToArray(),ct);
+            await ssl.ShutdownAsync();
+        }
+        for(int i=0;i<Relay.Count;i++){
+            relay.Plans[0]=i;
+            var server=Serve();
+            using var handler=new SocketsHttpHandler{UseProxy=true,Proxy=new WebProxy("http://127.0.0.1:"+relay.Port),
+                SslOptions=new SslClientAuthenticationOptions{RemoteCertificateValidationCallback=(_,peer,_,_)=>cert.Equals(peer)}};
+            using var client=new HttpClient(handler);
+            Console.WriteLine("Testing plan "+(i+1));
+            try{if(await client.GetStringAsync("https://discord.com/",ct)!="pass")throw new Exception("HTTP reply");}
+            catch{if(server.IsFaulted)await server;throw;}
+            await server;
+        }
+    }
+    internal static async Task Native(){
+        var w=Wire.Detect();
+        if(w==null){Console.WriteLine("No physical IPv4 adapter");return;}
+        using var r=new Relay(w);
+        var samples=await Task.WhenAll(Enumerable.Range(0,2).Select(s=>Probes.Measure(s,w with{ProxyPort=r.Port})));
+        using var tg=new TelegramBridge(w,null);
+        var result=await tg.Measure();
+        Console.WriteLine($"::notice title=Direct checks::Discord {samples[0].Ms}, YouTube {samples[1].Ms}, Telegram {result.Ms} ms (-1 unavailable)");
     }
     public static async Task Live(){
         var w=Wire.Detect()??throw new Exception("No network");

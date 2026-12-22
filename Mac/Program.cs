@@ -16,6 +16,7 @@ static class Program{
             MacTests.Run().GetAwaiter().GetResult();
             return;
         }
+        if(Array.IndexOf(args,"--native-check")>=0){MacTests.Native().GetAwaiter().GetResult();return;}
         if(Array.IndexOf(args,"--live")>=0){MacTests.Live().GetAwaiter().GetResult();return;}
         App.Smoke=Array.IndexOf(args,"--smoke")>=0;
         if(!OperatingSystem.IsMacOS()&&!App.Smoke)return;
