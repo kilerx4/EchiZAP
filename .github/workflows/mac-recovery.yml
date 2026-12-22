@@ -1,0 +1,69 @@
+name: Package a natively tested Mac release on Intel
+on:
+  push:
+    branches: [main]
+    paths: [".github/mac-tested-release"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26-intel
+    timeout-minutes: 14
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require successful native CI on the exact tagged commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read -r tag run < .github/mac-tested-release
+          [[ "$tag" =~ ^mac-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$run" =~ ^[0-9]+$ ]]
+          cp "releases/$tag.md" "$RUNNER_TEMP/notes.md"
+          git checkout --detach "refs/tags/$tag"
+          sha=$(git rev-parse HEAD)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
+            jq -e --arg sha "$sha" '.head_sha == $sha and .conclusion == "success" and .path == ".github/workflows/mac.yml" and .head_branch == "main"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" |
+            jq -e '[.jobs[] | select(.conclusion == "success") | .name] | any(contains("osx-arm64")) and any(contains("osx-x64"))'
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: "8.0.425"
+      - name: Build, verify architecture, ad-hoc signature and disk images
+        shell: bash
+        run: |
+          set -euo pipefail
+          for rid in osx-x64 osx-arm64; do
+            bash Mac/package.sh "$rid"
+            arch=arm64
+            if [[ "$rid" == osx-x64 ]]; then arch=x86_64; fi
+            bin="dist/$rid/EchiZAP.app/Contents/MacOS"
+            for lib in "$bin"/*.dylib; do
+              lipo "$lib" -verify_arch "$arch"
+            done
+          done
+          test -s dist/osx-x64-ui.log
+      - name: Publish both disk images together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/notes.md"
+          printf '\n## SHA-256\n\n' >> "$file"
+          for image in dist/*.dmg; do
+            hash=$(shasum -a 256 "$image" | awk '{print toupper($1)}')
+            printf -- '- **%s** — `%s`\n' "$(basename "$image")" "$hash" >> "$file"
+          done
+          gh release create "$TAG" dist/EchiZAP-osx-{arm64,x64}.dmg --latest=false --verify-tag --title "EchiZAP for macOS ${TAG#mac-} · Preview" --notes-file "$file"
