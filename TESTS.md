@@ -28,8 +28,16 @@ Run the switches separately. Close the ordinary instance and competing winws2 pr
 
 The portable test suite covers local Telegram, log export, allowed hosts, PAC delivery, rejected CONNECT requests, route changes and a complete HTTPS exchange through each plan using a loopback test server. The packaging workflow runs the tests and renders both languages inside the application bundle on Apple Silicon and Intel before release. See the [macOS jobs](https://github.com/kilerx4/EchiZAP/actions/workflows/mac.yml) for actual run status.
 
-An early live run of the portable relay on Windows timed out for both services on this network. Four patterns were replaced after a separate compatibility test against a Windows TLS server. A Mac build or UI test does not demonstrate reachability through a particular provider. Voice UDP stays direct. The macOS version is a preview.
+The [native macOS 26 workflow](https://github.com/kilerx4/EchiZAP/actions/runs/51116277833) passed on Apple Silicon and Intel for the same source revision as the Mac release. Both runners opened the UI, ran the offline suite and reported responses from Discord, YouTube and Telegram. The service checks used the runners’ own networks. They do not measure performance in Russia.
+
+On the Windows test network, the portable Mac relay timed out against Discord and YouTube with all ten patterns, including after replacing four that had compatibility issues with the Windows TLS server. The Windows Zapret2 engine uses a different approach and its results are listed above. Voice UDP on Mac stays direct. The macOS version is a preview.
+
+### How to check your own connection
+
+1. Note the service, local time, whether a VPN is active and the profile shown.
+2. On Discord, check the incoming audio of a speaking participant separately from the stream and your microphone. On YouTube, play a video and seek forward. On Telegram, open a chat and download media.
+3. If an issue occurs, use **Save logs** and send the resulting desktop ZIP to avgrain privately. Keep account information, proxy links and diagnostic files out of public issues.
 
 ## Итоги
 
-В Windows выполнены 59 проверок, отдельно проверены окно, два языка, 32 профиля для каждого HTTPS-сервиса и маршруты Telegram. Проверка через публичный резерв прошла для DC2 и DC4. Реальный звонок Discord без VPN, длительный просмотр видео и работа у другого провайдера требуют отдельных проверок. Версия macOS предварительная.
+В Windows выполнены 59 проверок, отдельно проверены окно, два языка, 32 профиля для каждого HTTPS-сервиса и маршруты Telegram. Проверка через публичный резерв прошла для DC2 и DC4. Реальный звонок Discord без VPN, длительный просмотр видео и работа у другого провайдера требуют отдельных проверок. Версия macOS предварительная. На двух машинах GitHub с macOS 26 сервисы ответили. В этой сети при отдельной проверке сетевого модуля Mac под Windows все десять вариантов для Discord и YouTube завершились по тайм-ауту. Голосовой UDP на Mac идёт напрямую.
