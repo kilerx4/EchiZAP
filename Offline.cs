@@ -30,16 +30,21 @@ internal static class Offline {
             await UpdateTests.Run(Check);
             Check(CaptureScope.Filter(new[]{-1,-1,-1},7)=="false","empty scope when services are off");
             Check(Engine.Build(new[]{0,0,0},0)==""&&CaptureScope.Filter(new[]{0,0,0},-1)=="false","no physical adapter means no traffic");
+            var outsiders=new[]{"127.0.0.1","0.0.0.0","192.168.3.1","::1","::ffff:142.251.155.17","2a00:1450::1%12","8.8.8.8","176.114.124.24"};
+            Check(CaptureScope.Video(outsiders.Select(IPAddress.Parse))=="false","untrusted DNS answers cannot add driver addresses");
+            Check(CaptureScope.Filter(new[]{-1,0,-1},7)=="false","YouTube DNS failure never opens ranges");
+            Check(CaptureScope.Video(new[]{"142.251.155.17","2a00:1450:4001::1","142.251.155.17"}.Reverse().Select(IPAddress.Parse))==CaptureScope.Samples,"stable DNS order and duplicate removal");
+            Check(CaptureScope.Video(Enumerable.Range(1,150).Select(i=>IPAddress.Parse("142.251.155."+i))).Split("remoteAddr==").Length-1==CaptureScope.Limit,"bounded address list");
             for(int mask=1;mask<=7;mask++){
                 int[] modes={(mask&1)-1,(mask>>1&1)-1,(mask>>2&1)-1};
-                string gate=CaptureScope.Filter(modes,7);
-                var rules=Engine.Build(modes,7);
+                string gate=CaptureScope.Filter(modes,7,CaptureScope.Samples);
+                var rules=Engine.Build(modes,7,CaptureScope.Samples);
                 Check(!rules.Contains("--wf-tcp-in")&&!rules.Contains("--wf-udp-in")&&!rules.Contains("pl_rate")&&
                     rules.Contains("--hostlist=hosts.txt")==((mask&1)!=0)&&rules.Contains("--hostlist=youtube.txt")==((mask&2)!=0)&&
                     rules.Contains("--hostlist=tgweb.txt")==((mask&4)!=0)&&rules.Contains("--ipset=telegram.txt")==((mask&4)!=0)&&
                     rules.Split(" --new ").All(p=>p.Contains("--filter-applist=")),"only enabled app and domain rules "+mask);
-                Check(Engine.Build(modes,7).Contains("--wf-raw-filter=\""+gate+"\"")&&gate.Contains("remoteAddr")&&
-                    gate.Contains("162.159.128.0")==((mask&1)!=0)&&gate.Contains("142.250.0.0")==((mask&2)!=0)&&
+                Check(Engine.Build(modes,7,CaptureScope.Samples).Contains("--wf-raw=\""+gate+"\"")&&gate.Contains("remoteAddr")&&
+                    gate.Contains("162.159.128.0")==((mask&1)!=0)&&gate.Contains("remoteAddr==142.251.155.17")==((mask&2)!=0)&&
                     gate.Contains("149.154.160.0")==((mask&4)!=0),"service scope "+mask);
             }
             var asm=typeof(Offline).Assembly;

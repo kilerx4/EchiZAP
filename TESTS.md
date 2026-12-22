@@ -2,6 +2,27 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.3.1 · Windows · Google and YouTube
+
+68 offline checks and 2,892 synthetic driver decisions passed. The extra 309 cases cover 96 explicit IPv4/IPv6 addresses, adjacent addresses and DNS failure. The empty YouTube filter started successfully and a repeat lookup returned the same rule. A separate Windows provider test returned all eight current redirector addresses. The optional **--check-sites** command uses only fixed public DNS names and does not include dynamic cache entries.
+
+One DNS snapshot had 0/63 candidate address results for 32 control names, 0/14 for DNS and release hosts, 82/82 for the target services and 9/42 for other Google names. The latter comprised eight www.googleapis.com addresses shared with youtubei.googleapis.com and one Analytics address. Counts can vary by resolver and time.
+
+A 90-connection run used physical Ethernet-bound sockets, with the Happ tunnel left up for other apps. Each control host had six connections per state. Medians include TCP and authenticated TLS, excluding DNS, in milliseconds.
+
+| Host | Engine off | 2.3.1 on |
+| --- | ---: | ---: |
+| www.google.com | 65 | 64 |
+| accounts.google.com | 99 | 100 |
+| www.gstatic.com | 82 | 90 |
+| www.googleapis.com | 96 | 94 |
+| www.avito.ru | 14 | 15 |
+| www.avito.st | 102 | 100 |
+
+All 18 YouTube, API and Googlevideo handshakes selected the YouTube profile. None of the 72 control handshakes selected a profile. One shared-IP control took 1,106 ms. Nine of the 18 YouTube connections exceeded one second. A separate Chromium HTTPS test used a test-only loopback transport to bind the upstream sockets to Ethernet. All eight sites returned HTTP responses. The web profile was selected for the three YouTube endpoints only. These tests do not establish zero overhead, sustained playback or full VPN-off operation.
+
+**По-русски.** В тесте без расширения браузера поиск, аккаунты Google и статика прошли мимо фильтра. Общие адреса API по-прежнему могут попасть на первый этап проверки. На одном из шести подключений к стороннему API с включённым фильтром задержка превысила секунду. Туннель Happ оставался включён для других программ.
+
 ## 2.3.0 · Update checks and isolation
 
 ### Reproducible checks

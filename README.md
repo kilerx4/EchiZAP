@@ -8,13 +8,13 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.3.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.3.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Same features as the Apple Silicon build |
 
 ## In-app updates
 
-**Upgrading from 2.2.x or earlier?** Download 2.3.0 once using the links above. Quit the old app and replace the EXE or the app bundle. Keep the existing data folder. Later versions can be installed from the app.
+**Upgrading from 2.2.x or earlier?** Download the current version once using the links above. Quit the old app and replace the EXE or the app bundle. Keep the existing data folder. Later versions can be installed from the app.
 
 EchiZAP checks the [GitHub releases](https://github.com/kilerx4/EchiZAP/releases) shortly after launch and every six hours while open, including while paused. Disable automatic checks in Settings on Windows or in the Mac window. You can still **Check for updates** manually. On Windows this command is also in the tray menu.
 
@@ -32,7 +32,9 @@ The downloader trusts GitHub over HTTPS and the maintainers of this repository. 
 
 ### Which traffic is handled?
 
-In 2.3.0 the Windows driver first checks the selected Ethernet or Wi-Fi interface, enabled services’ networks, direction, ports and packet types. Other interfaces, including a separate Happ tunnel, are excluded. If the physical adapter disappears, filtering stops. Incoming downloads, ordinary ACKs, DNS ports, standard encrypted TLS record headers and generic STUN stay out. Discord voice setup uses a separate discovery signature. Switching a service off removes its network and engine rules. Changing a strategy keeps the engine running.
+From Windows 2.3.1, YouTube matches at most 96 exact addresses. The app resolves 17 fixed YouTube hostnames using the Windows resolver and asks Windows for address data from unexpired DNS entries under googlevideo.com. The in-memory list refreshes about once a minute. Only validated addresses from supported networks are eligible. On an empty list YouTube processing pauses. The filter can reload when addresses change. A browser using different DNS or an unseen video edge may connect directly. The shared IP limitation below still applies.
+
+The Windows driver first checks the selected Ethernet or Wi-Fi interface, enabled services’ networks, direction, ports and packet types. Other interfaces, including a separate Happ tunnel, are excluded. If the physical adapter disappears, filtering stops. Incoming downloads, ordinary ACKs, DNS ports, standard encrypted TLS record headers and generic STUN stay out. Discord voice setup uses a separate discovery signature. Switching a service off removes its network and engine rules. Changing a strategy keeps the engine running.
 
 The Windows browser uses its normal profile. There is no system PAC, DNS override, hosts edit or global proxy. A shared IP can serve both YouTube and other Google sites. The driver may see connection setup and outgoing segments without their own TLS header. The engine requires an allowed process and a matching domain before it applies a web strategy. A missing or unrelated name passes unchanged. The lists are [Discord](Engine/hosts.txt), [YouTube](Engine/youtube.txt) and [Telegram web](Engine/tgweb.txt). The native Telegram rule also requires Telegram.exe, a [Telegram address](Engine/telegram.txt) and a matching transport. The local Telegram relay handles Telegram traffic only.
 
@@ -77,7 +79,7 @@ The ZIP contains a summary and a CSV of up to 24 hours of UTC events. The export
 
 ## Storage and removal
 
-Keep your data directory private. Windows uses %LOCALAPPDATA%\EchiZAP with DPAPI for relay credentials and %ProgramFiles%\EchiZAP\engine-230 for engine files. Mac stores data in ~/Library/Application Support/EchiZAP with owner-only permissions for key files. The browser profile there may contain browsing data.
+Keep your data directory private. Windows uses %LOCALAPPDATA%\EchiZAP with DPAPI for relay credentials and %ProgramFiles%\EchiZAP\engine-231 for engine files. Mac stores data in ~/Library/Application Support/EchiZAP with owner-only permissions for key files. The browser profile there may contain browsing data.
 
 Before uninstalling, disable startup and the local Telegram proxy. Close apps launched through EchiZAP, quit EchiZAP and remove its files. Back up any browser profile data you need.
 

@@ -13,7 +13,7 @@ namespace EchiZAP;
 
 internal sealed class Engine : IDisposable
 {
-    internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"EchiZAP","engine-230");
+    internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"EchiZAP","engine-231");
     static readonly string Exe=Path.Combine(Root,"winws2.exe");
     Process? proc;
     IntPtr job;
@@ -63,10 +63,10 @@ internal sealed class Engine : IDisposable
         string tmp=path+".new";File.WriteAllText(tmp,data);
         for(int i=0;;i++)try{File.Move(tmp,path,true);return;}catch(IOException)when(i<10){Thread.Sleep(6);}
     }
-    public static string Build(int[] active,int adapter){
+    public static string Build(int[] active,int adapter,string video="false"){
         if(adapter<=0||active.All(n=>n<0))return "";
         var parts=new List<string>();
-        const string global="--wf-tcp-out=80,443,8888,2053,2083,2087,2096,8443 --wf-udp-out=443,19294-19344,50000-50100 --lua-init=@zapret-lib.lua --lua-init=@zapret-antidpi.lua --lua-init=@pulse.lua "+
+        const string global="--lua-init=@zapret-lib.lua --lua-init=@zapret-antidpi.lua --lua-init=@pulse.lua "+
          "--blob=voice:@ACTIVE_DISCORD_UDP.bin --blob=q2:@quic_initial_www_google_com_2.bin --blob=q3:@quic_initial_www_google_com_3.bin --blob=stunsample:@stun.bin --blob=stun2:@stun2.bin --blob=hello:@tls_clienthello_www_google_com.bin "+
          "--applist=dc:Discord.exe --applist=probe:EchiZAP.exe --applist=tg:Telegram.exe "+
          "--applist=web:browser.exe,chrome.exe,msedge.exe,firefox.exe,brave.exe,opera.exe,opera_gx.exe,vivaldi.exe,waterfox.exe,librewolf.exe";
@@ -88,7 +88,7 @@ internal sealed class Engine : IDisposable
             Web("tg","--hostlist=tgweb.txt",4);
             parts.Add("--filter-applist=tg --filter-tcp=80,443,8888 --ipset=telegram.txt --filter-l7=mtproto,unknown --out-range=-d1 --payload=mtproto_initial,unknown --lua-desync=pl_select:key=4");
         }
-        return global+" --wf-raw-filter=\""+CaptureScope.Filter(active,adapter)+"\" "+string.Join(" --new ",parts);
+        return global+" --wf-raw=\""+CaptureScope.Filter(active,adapter,video)+"\" "+string.Join(" --new ",parts);
     }
     static ProcessStartInfo Info(string args)=>new(Exe,args){WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true};
     public static async Task Validate(string args){

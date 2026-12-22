@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.3.1 · Windows
+
+[Скачать и прочитать изменения / Download and release notes](releases/v2.3.1.md) · [Проверки / Tests](TESTS.md)
+
+В фильтре YouTube крупные диапазоны Google заменены точными адресами DNS. Обычный браузер работает без расширений. При совпадении IP остаётся проверка имени сервера.
+
+The YouTube filter uses exact DNS addresses. The regular browser needs no extension. Shared addresses still require a matching hostname.
+
 ## 2.3.0 · Windows and macOS Preview
 
 [Windows](releases/v2.3.0.md) · [macOS](releases/mac-v2.3.0.md) · [Tests](TESTS.md)

@@ -14,7 +14,7 @@ internal static class CaptureScope {
     static readonly string[] Discord={"162.159.128.0/21","162.159.136.0/22"};
     // Subset of https://www.gstatic.com/ipranges/goog.json serving YouTube and
     // Googlevideo. Do not blanket-match Cloudflare, Google Cloud or local ISPs.
-    static readonly string[] YouTube={
+    static readonly string[] Google={
         "64.233.160.0/19","66.102.0.0/20","66.249.64.0/19","72.14.192.0/18",
         "74.125.0.0/16","108.177.0.0/17","142.250.0.0/15","172.217.0.0/16",
         "172.253.0.0/16","173.194.0.0/16","192.178.0.0/15","209.85.128.0/17",
@@ -37,7 +37,19 @@ internal static class CaptureScope {
         if(groups.Length==0)throw new InvalidDataException("Missing service addresses");
         return "("+string.Join(" or ",groups)+")";
     }
-    static readonly string dc=Addresses(Discord),yt=Addresses(YouTube),tg=Addresses(Telegram());
+    static readonly string dc=Addresses(Discord),tg=Addresses(Telegram());
+    // These networks validate DNS answers. They are never themselves driver rules.
+    static readonly IPNetwork[] guard=Google.Select(x=>IPNetwork.Parse(x)).ToArray();
+    internal static bool IsGoogle(IPAddress ip)=>!ip.IsIPv4MappedToIPv6 &&
+        (ip.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetworkV6||ip.ScopeId==0) &&
+        guard.Any(net=>net.Contains(ip));
+    internal const int Limit=96;
+    internal static string Video(IEnumerable<IPAddress> ips){
+        var terms=ips.Where(IsGoogle).Distinct().Take(Limit)
+            .Select(ip=>"remoteAddr=="+ip).Order(StringComparer.Ordinal).ToArray();
+        return terms.Length==0?"false":"("+string.Join(" or ",terms)+")";
+    }
+    internal static readonly string Samples=Video(new[]{"142.251.155.17","2a00:1450:4001::1"}.Select(IPAddress.Parse));
 
     // A ClientHello can span several TCP segments (including Chromium by default).
     // Diverting only its first segment strands the engine's reassembly buffer.
@@ -50,15 +62,21 @@ internal static class CaptureScope {
         " or (udp.Payload[0]>=0xd0 and udp.Payload[0]<=0xdf and udp.Payload32[1b]==0x6b3343cf)))";
     const string Voice="(udp and ((remotePort>=19294 and remotePort<=19344) or (remotePort>=50000 and remotePort<=50100))"+
         " and udp.PayloadLength==74 and udp.Payload32[0]==0x00010046 and udp.Payload32[2]==0 and udp.Payload32[17]==0 and udp.Payload16[36]==0)";
-    internal static string Filter(int[] selected,int adapter){
+    internal static string Filter(int[] selected,int adapter,string video="false"){
         if(adapter<=0)return "false";
         var clauses=new List<string>();
+        var https=new List<string>();
         if(selected[0]>=0){
-            clauses.Add($"({dc} and (({Hello} and (remotePort==443 or remotePort==2053 or remotePort==2083 or remotePort==2087 or remotePort==2096 or remotePort==8443)) or ({Initial} and remotePort==443)))");
+            https.Add(dc);
+            clauses.Add($"({dc} and {Hello} and (remotePort==2053 or remotePort==2083 or remotePort==2087 or remotePort==2096 or remotePort==8443))");
             clauses.Add(Voice);
         }
-        if(selected[1]>=0)clauses.Add($"(remotePort==443 and {yt} and ({Hello} or {Initial}))");
-        if(selected[2]>=0)clauses.Add($"({tg} and (({Hello} and (remotePort==443 or remotePort==80 or remotePort==8888)) or (remotePort==443 and {Initial})))");
+        if(selected[1]>=0&&video!="false")https.Add(video);
+        if(selected[2]>=0){
+            https.Add(tg);
+            clauses.Add($"({tg} and {Hello} and (remotePort==80 or remotePort==8888))");
+        }
+        if(https.Count>0)clauses.Add($"(remotePort==443 and ({string.Join(" or ",https)}) and ({Hello} or {Initial}))");
         return clauses.Count==0?"false":$"(outbound and !loopback and ifIdx=={adapter} and ("+string.Join(" or ",clauses)+"))";
     }
 }

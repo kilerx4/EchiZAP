@@ -16,7 +16,7 @@ static class Tests{
             Engine.Install();using var engine=new Engine();
             int[] current={0,15,0};Engine.SetRules(current);
             var wire=Wire.Detect()!;
-            await engine.Switch(Engine.Build(current,wire.Index));
+            await engine.Switch(Engine.Build(current,wire.Index,await VideoEndpoints.Resolve(false)));
             string cache=Path.Combine(folder,"network-"+Catalog.Network(wire)+".json");
             var log=Journal.Read(cache);
             int[] seeds={14,15,3,1,8,2,27,29};
@@ -43,7 +43,7 @@ static class Tests{
             Engine.Install();using var engine=new Engine();
             int[] current={0,1,0};Engine.SetRules(current);
             var wire=Wire.Detect()!;
-            await engine.Switch(Engine.Build(current,wire.Index));int pid=engine.Pid;
+            await engine.Switch(Engine.Build(current,wire.Index,await VideoEndpoints.Resolve(false)));int pid=engine.Pid;
             Print("Engine "+pid);
             string cache=Path.Combine(folder,"network-"+Catalog.Network(wire)+".json");
             var log=Journal.Read(cache);
@@ -123,13 +123,13 @@ static class Tests{
             var wire=Wire.Detect()??throw new Exception("No adapter");
             Print(wire.Name);Assert(wire.SameLink(wire with{Ports=new(),Candidate=5}),"network unchanged by diagnostic sockets");
             for(int i=0;i<3;i++){
-                Engine.SetRules(new[]{i,i,i});var a=Engine.Build(new[]{i,i,i},wire.Index);Assert(a.Split(" --new ").All(s=>s.Contains("--filter-applist=")),"app filters "+i);
+                Engine.SetRules(new[]{i,i,i});var a=Engine.Build(new[]{i,i,i},wire.Index,await VideoEndpoints.Resolve(false));Assert(a.Split(" --new ").All(s=>s.Contains("--filter-applist=")),"app filters "+i);
                 await e.Switch(a);Print("started "+e.Pid);
                 var reports=await Task.WhenAll(Enumerable.Range(0,2).Select(n=>Probes.Matched(n,wire,i)));
                 foreach(var r in reports)Print(r.Detail);
             }
             await e.Switch("");Assert(!e.Alive,"stop");
-            for(int i=0;i<3;i++){var a=new[]{-1,-1,-1};a[i]=2;await Engine.Validate(Engine.Build(a,wire.Index));}
+            for(int i=0;i<3;i++){var a=new[]{-1,-1,-1};a[i]=2;await Engine.Validate(Engine.Build(a,wire.Index,CaptureScope.Samples));}
             await KeepAlive(e,wire,Print);
             Print("DONE");
         }catch(Exception ex){Print(ex.ToString());}
@@ -137,7 +137,7 @@ static class Tests{
 
     static async Task KeepAlive(Engine e,Wire wire,Action<string> print){
         int[] current={0,3,0};
-        var a=Engine.Build(current,wire.Index).Replace("--applist=probe:EchiZAP.exe","--applist=probe:NoPulseTest.exe").Replace("--applist=web:","--applist=web:EchiZAP.exe,").Replace("--lua-init=@pulse.lua","--lua-init=pl_selftest=true --lua-init=@pulse.lua");
+        var a=Engine.Build(current,wire.Index,await VideoEndpoints.Resolve(false)).Replace("--applist=probe:EchiZAP.exe","--applist=probe:NoPulseTest.exe").Replace("--applist=web:","--applist=web:EchiZAP.exe,").Replace("--lua-init=@pulse.lua","--lua-init=pl_selftest=true --lua-init=@pulse.lua");
         Engine.SetRules(current);
         await e.Switch(a);
         int pid=e.Pid;

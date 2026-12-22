@@ -43,13 +43,14 @@ internal static class DriverScopeTests {
         return eval(filter,bytes,(uint)bytes.Length,address);
     }
 
-    static async Task<string> Generated(int[] modes){
+    static async Task<string> Generated(int[] modes,string? video=null){
+        video??=CaptureScope.Samples;
         string name="scope-"+Guid.NewGuid().ToString("N")+".txt";
         string file=Path.Combine(Engine.Root,name);
         try{
-            await Engine.Validate("--wf-save="+name+" "+Engine.Build(modes,7));
+            await Engine.Validate("--wf-save="+name+" "+Engine.Build(modes,7,video));
             var filter=File.ReadAllText(file);
-            if(!filter.Contains(CaptureScope.Filter(modes,7)))throw new IOException("Missing Windows address filter");
+            if(!filter.Contains(CaptureScope.Filter(modes,7,video)))throw new IOException("Missing Windows address filter");
             return filter;
         }finally{if(File.Exists(file))File.Delete(file);}
     }
@@ -61,7 +62,8 @@ internal static class DriverScopeTests {
         var lib=NativeLibrary.Load(Path.Combine(Engine.Root,"WinDivert.dll"));
         try{
             var test=Marshal.GetDelegateForFunctionPointer<Evaluate>(NativeLibrary.GetExport(lib,"WinDivertHelperEvalFilter"));
-            string filter=await Generated(new[]{0,0,0});
+            var video=await VideoEndpoints.Resolve(false);
+            string filter=await Generated(new[]{0,0,0},video);
             using var timeout=new CancellationTokenSource(35000);
             using var slots=new SemaphoreSlim(6);
             async Task<(string host,IPAddress[] ips)> Resolve(string host){
@@ -195,6 +197,22 @@ internal static class DriverScopeTests {
                 samples=before;
                 check(true,$"driver scope mask {mask} and disabled services");
             }
+            int exact=0;
+            var endpoints=Enumerable.Range(1,CaptureScope.Limit).Select(i=>IPAddress.Parse(i%2==0?"142.251.155."+i:"2a00:1450::"+i)).ToArray();
+            string strict=await Generated(new[]{0,0,0},CaptureScope.Video(endpoints));
+            foreach(var ip in endpoints.Select(a=>a.ToString()).Concat(new[]{"142.251.155.119","142.251.155.120","142.250.27.84","142.250.102.102","2a00:1450::110","172.217.113.4"})){
+                bool included=endpoints.Contains(IPAddress.Parse(ip));
+                foreach(bool udp in new[]{true,false}){
+                    if(Match(eval,strict,ip,443,true,udp)!=included)throw new IOException("Wrong exact YouTube filter "+ip);
+                    exact++;
+                }
+                if(Match(eval,strict,ip,443,true,false,Array.Empty<byte>(),true)!=included)throw new IOException("Wrong initial SYN "+ip);
+                exact++;
+            }
+            string empty=await Generated(new[]{0,0,0},"false");
+            if(Match(eval,empty,"142.251.155.4",443,true,false)||!Match(eval,empty,"162.159.135.232",443,true,false)||
+               !Match(eval,empty,"149.154.167.99",443,true,false))throw new IOException("DNS failure changed another service");
+            check(true,$"{exact+3} exact YouTube IP, adjacent Google, DNS failure decisions");
             check(true,$"{samples} synthetic IPv4/IPv6 packet decisions");
             check(true,$"{expanded} extra DNS, DoH, TLS, QUIC, UDP and direction decisions");
             check(true,$"{split} split handshake and encrypted record decisions");

@@ -241,6 +241,8 @@ public partial class Shell:Window{
         string s=error.Length>340?error[^340..]:error;
         Event(s,Card.Red);Notify(Ui.L("Ошибка запуска. Откройте EchiZAP.","Startup error. Open EchiZAP."));Paint();
     }
+    string videoScope="false";
+    DateTime nextVideo;
     async void Step(){
         if(busy||!ready||shutting)return;
         if(!running&&!pending)return;
@@ -258,12 +260,13 @@ public partial class Shell:Window{
                 next=DateTime.MinValue;checkedAt=default;
             }
             if(!running||pending||shutting||!Modes().Any(n=>n>=0))return;
-            if(configuring||DateTime.Now>=next||refreshRequested){
+            bool videoDue=cards[1].Rule.Effective>=0&&DateTime.UtcNow>=nextVideo;
+            if(configuring||DateTime.Now>=next||refreshRequested||videoDue){
                 var detected=await Task.Run(Wire.Detect);
                 if(pending||!running||shutting)return;
                 bool changedAdapter=detected==null?wire!=null:!detected.SameLink(wire)||network!=Catalog.Network(detected);
                 if(changedAdapter){
-                    wire=detected;
+                    wire=detected;videoScope="false";nextVideo=default;
                     Log.Add(ActionKind.Network,Area.App,wire==null?Outcome.NoNetwork:Outcome.Connected);
                     foreach(var c in cards)c.Clear();
                     if(wire!=null)LoadNetwork(wire);
@@ -274,9 +277,20 @@ public partial class Shell:Window{
                     refreshRequested=false;engine.Stop();StopTelegram();
                     next=DateTime.Now.AddSeconds(8);return;
                 }
-                if(configuring||changedAdapter){
+                bool videoChanged=false;
+                if(cards[1].Rule.Effective<0){videoScope="false";nextVideo=default;}
+                else if(configuring||changedAdapter||DateTime.UtcNow>=nextVideo){
+                    var found=await VideoEndpoints.Resolve(!preview);
+                    if(pending||!running||shutting)return;
+                    nextVideo=DateTime.UtcNow.AddSeconds(found=="false"?12:60);
+                    videoChanged=found!=videoScope;
+                    videoScope=found;
+                    if(found=="false"&&(videoChanged||configuring||changedAdapter))
+                        Event(Ui.L("YouTube · нет подтверждённых адресов DNS, повторим проверку","YouTube · no verified DNS addresses, retrying"),Card.Amber);
+                }
+                if(configuring||changedAdapter||videoChanged){
                     Paint();Apply();
-                    await engine.Switch(Engine.Build(Modes(),wire.Index));
+                    await engine.Switch(Engine.Build(Modes(),wire.Index,videoScope));
                     if(pending||!running||shutting)return;
                 }
                 SetTelegram();
@@ -288,7 +302,7 @@ public partial class Shell:Window{
                 Event(Ui.L("Модуль остановился, восстанавливаем работу.","Engine stopped. Recovering."),Card.Amber);
                 Log.Add(ActionKind.Restart,Area.Engine,Outcome.Failed,a:engineFaults);
                 retryEngine=DateTime.Now.AddSeconds(20);
-                Apply();await engine.Switch(Engine.Build(Modes(),wire.Index));
+                Apply();await engine.Switch(Engine.Build(Modes(),wire.Index,videoScope));
             }
             if(tg!=null && tg.Sessions>0 && tg.InBytes>0 && lastTg!=tg.Dcs){
                 lastTg=tg.Dcs;Event(Ui.L("Telegram Desktop  ·  есть входящие данные через ","Telegram Desktop  ·  received data from ")+lastTg,Card.Green);
