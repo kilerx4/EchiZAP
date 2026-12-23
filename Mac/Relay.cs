@@ -72,39 +72,6 @@ internal sealed class Relay : IDisposable {
         var b=Encoding.ASCII.GetBytes("HTTP/1.1 "+status+"\r\nConnection: close\r\nContent-Type: application/x-ns-proxy-autoconfig\r\nCache-Control: no-store\r\nContent-Length: "+body.Length+"\r\n\r\n"+body);
         await s.WriteAsync(b,ct).ConfigureAwait(false);
     }
-    // A CONNECT authority alone cannot authorize an arbitrary site sharing the same CDN.
-    // Verify the exact TLS server name before opening an upstream connection.
-    internal static bool MatchesHost(byte[] hello,string host){
-        int pos=0;
-        int Read(int n){
-            if(pos+n>hello.Length)throw new InvalidDataException();
-            int value=0;
-            while(n-->0)value=(value<<8)|hello[pos++];
-            return value;
-        }
-        void Skip(int n){
-            if(n>hello.Length-pos)throw new InvalidDataException();
-            pos+=n;
-        }
-        try{
-            if(Read(1)!=22||Read(1)!=3)return false;
-            Skip(1);
-            if(Read(2)!=hello.Length-5||Read(1)!=1||Read(3)!=hello.Length-9)return false;
-            Skip(34);
-            Skip(Read(1));Skip(Read(2));Skip(Read(1));
-            if(Read(2)!=hello.Length-pos)return false;
-            bool found=false;
-            while(pos<hello.Length){
-                int type=Read(2),size=Read(2);
-                if(type!=0){Skip(size);continue;}
-                if(found||size!=5+host.Length||Read(2)!=size-2||Read(1)!=0||Read(2)!=host.Length)return false;
-                int start=pos;Skip(host.Length);
-                if(!Encoding.ASCII.GetString(hello,start,host.Length).Equals(host,StringComparison.OrdinalIgnoreCase))return false;
-                found=true;
-            }
-            return found;
-        }catch(InvalidDataException){return false;}
-    }
     internal static int[] Cuts(int plan,byte[] record,string host){
         int pos=record.AsSpan().IndexOf(Encoding.ASCII.GetBytes(host));
         int domain=pos>5?pos+1:6;
@@ -123,8 +90,14 @@ internal sealed class Relay : IDisposable {
             catch{s.Dispose();throw;}
         }
         var ips=await Dns.GetHostAddressesAsync(host+".",AddressFamily.InterNetwork,ct);
+        return new NetworkStream(await FirstAddress(ips,adapter.Dial,ct),true);
+    }
+    // Only the winning TCP socket receives a ClientHello. Never replay a request.
+    internal static Task<Socket> FirstAddress(IPAddress[] ips,Func<string,int,CancellationToken,Task<Socket>> dial,CancellationToken ct){
         if(ips.Length==0||!ips.All(PublicNode.Public))throw new IOException();
-        return new NetworkStream(await adapter.Dial(ips[0].ToString(),443,ct),true);
+        var addresses=ips.Distinct().Take(3).ToArray();
+        return Connector.First(Enumerable.Range(0,addresses.Length).ToArray(),250,
+            (i,token)=>dial(addresses[i].ToString(),443,token),ct);
     }
     async Task Run(TcpClient local,CancellationToken stop){
         using var lifeTime=CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -148,7 +121,7 @@ internal sealed class Relay : IDisposable {
             if(prefix[0]!=22||prefix[1]!=3||size is <4 or >16384)return;
             var record=new byte[5+size];prefix.CopyTo(record,0);
             await input.ReadExactlyAsync(record.AsMemory(5),ct);
-            if(!MatchesHost(record,host))return;
+            if(!TlsHello.MatchesHost(record,host))return;
             using var remote=await Connect(host,ct);
             int start=0;
             foreach(int end in Cuts(plan,record,host)){

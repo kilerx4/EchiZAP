@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.4.0 · macOS
+
+[Описание и загрузка / Release notes and download](releases/mac-v2.4.0.md)
+
+Запасные IPv4 для Discord и YouTube, ручное обновление резерва Telegram и сброс устаревших результатов при сбое.
+
+Alternate IPv4 addresses for Discord and YouTube, manual Telegram fallback refresh and stale result cleanup on failure.
+
 ## 2.4.1 · Windows
 
 [Описание и загрузка / Release notes and download](releases/v2.4.1.md) · [Проверки / Tests](TESTS.md)

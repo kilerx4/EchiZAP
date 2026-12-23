@@ -33,7 +33,7 @@ internal sealed class Dashboard:Window {
     readonly TextBlock[] times=new TextBlock[3],notes=new TextBlock[3];
     readonly Button[] launch=new Button[3];
     TextBlock status=null!,pool=null!,notice=null!;
-    Button toggle=null!,check=null!;
+    Button toggle=null!,check=null!,refreshPool=null!;
     long next;
     static IBrush B(string s)=>Brush.Parse(s);
     static TextBlock Text(string text,int size=13,string color="#C8BFD8")=>new(){
@@ -141,7 +141,8 @@ internal sealed class Dashboard:Window {
         options.Children.Add(Pair(updateHint,updateActions));
         Option(L("Записывать диагностику за 24 часа","Keep diagnostics for 24 hours"),prefs.Logging,v=>{prefs.Logging=v;log.On(v);});
         Option(L("Резерв Telegram из @ProxyMTProto · сторонние прокси видят ваш IP","Telegram fallback via @ProxyMTProto · third-party proxies see your IP"),prefs.Community,v=>prefs.Community=v);
-        options.Children.Add(pool=Text(""));body.Children.Add(Card(options));
+        refreshPool=Button(L("Обновить резерв","Refresh fallback"),()=>_=RefreshPool());
+        options.Children.Add(Pair(pool=Text(""),refreshPool));body.Children.Add(Card(options));
         body.Children.Add(notice=Text(L("Логи остаются на устройстве. ZIP можно отправить avgrain вручную.","Logs stay on this Mac. You can send the ZIP to avgrain manually."),13,"#D6BCFF"));
         PaintUpdates();Paint();
     }
@@ -170,11 +171,20 @@ internal sealed class Dashboard:Window {
             notes[i].Text=tg&&control.TelegramError?L("Порт недоступен","Port unavailable"):(r?.Detail??"")+"   "+extra;
         }
         var p=control.Tg?.Pool;
-        pool.IsVisible=p!=null;
-        if(p!=null)pool.Text=(p.FeedError?L("Лента недоступна","Feed unavailable"):p.Checking?L("Проверка…","Checking…"):L("В резерве","Available"))+"   "+p.Working+" / "+p.Saved;
+        pool.IsVisible=refreshPool.IsVisible=p!=null;
+        refreshPool.IsEnabled=p!=null&&!p.Checking;
+        if(p!=null)pool.Text=(p.Checking?L("Проверка…","Checking…"):p.FeedError?L("Лента недоступна","Feed unavailable"):
+            L("В ленте ","In feed ")+p.Found)+"   ·   "+L("Работают ","Working ")+p.Working+" / "+p.Saved;
+    }
+    async Task RefreshPool(){
+        if(control.Tg?.Pool is not {} p||p.Checking)return;
+        refreshPool.IsEnabled=false;
+        try{await Task.Run(()=>p.Refresh(true));}
+        catch{notice.Text=L("Не удалось обновить резерв","Fallback refresh failed");}
+        finally{Paint();}
     }
     async Task Check(){
-        if(control.Busy)return;
+        if(control.Busy||!control.Running)return;
         try{var work=control.Check();Paint();await work;}
         catch(Exception e){log.Add(ActionKind.Fault,state:SupportLog.Error(e));notice.Text=L("Проверьте сеть и доступность порта 17843.","Check the network and port 17843.");}
         finally{next=Environment.TickCount64+30000;Paint();}

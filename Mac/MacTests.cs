@@ -24,7 +24,7 @@ static class MacTests {
         Assert(pac.Contains("discord.com")&&!pac.Contains("youtube.com")&&youtube.Contains("youtube.com")&&!youtube.Contains("discord.com"),"separate service PACs");
         Assert(!youtube.Contains("dnsResolve")&&!youtube.Contains("google.com'")&&!youtube.Contains("googleapis.com'||dnsDomainIs(h,'.googleapis.com')"),"no DNS lookups or global Google wildcard");
         Assert(new[]{"www.avito.ru","www.googleapis.com","google.com","googleusercontent.com","dns.google","github.com","app.youtube.com.evil","t.me"}.All(x=>Relay.Service(x)<0),"shared-CDN and local services outside PAC");
-        Assert(!Relay.MatchesHost(Array.Empty<byte>(),"discord.com"),"reject truncated ClientHello");
+        Assert(!TlsHello.MatchesHost(Array.Empty<byte>(),"discord.com"),"reject truncated ClientHello");
         using var client=new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback,relay.Port);
         await client.GetStream().WriteAsync("CONNECT localhost:443 HTTP/1.1\r\n\r\n"u8.ToArray());
@@ -35,6 +35,27 @@ static class MacTests {
         Assert(!selector.Update(150,140,3)&&selector.Plan==2,"no flapping");
         var b=Encoding.ASCII.GetBytes("12345678901234567890123456789discord.com");
         Assert(Enumerable.Range(0,Relay.Count).Select(i=>string.Join("-",Relay.Cuts(i,b,"discord.com"))).Distinct().Count()==Relay.Count,"ten distinct plans");
+        var first=IPAddress.Parse("1.1.1.1");
+        var second=IPAddress.Parse("1.0.0.1");
+        int calls=0;
+        var cancelled=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<Socket> Fake(string ip,int port,CancellationToken token){
+            calls++;
+            if(ip==first.ToString()){
+                try{await Task.Delay(Timeout.Infinite,token);}
+                finally{cancelled.TrySetResult(token.IsCancellationRequested);}
+            }
+            if(ip!=second.ToString()||port!=443)throw new Exception();
+            return new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);
+        }
+        using var limit=new CancellationTokenSource(4000);
+        using var winner=await Relay.FirstAddress(new[]{first,first,second},Fake,limit.Token);
+        Assert(await cancelled.Task.WaitAsync(limit.Token)&&calls==2,"slow first address cancelled, duplicate skipped");
+        foreach(var bad in new[]{Array.Empty<IPAddress>(),new[]{second,IPAddress.Loopback}}){
+            try{using var unexpected=await Relay.FirstAddress(bad,Fake,limit.Token);throw new Exception();}
+            catch(System.IO.IOException){}
+        }
+        Assert(calls==2,"reject empty and mixed private answers before dialing");
         await LocalTls();
         Assert(true,"HTTPS and reply via all ten CONNECT plans");
     }

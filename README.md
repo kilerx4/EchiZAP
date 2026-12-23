@@ -9,8 +9,8 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 | Platform | Download | What it handles |
 | --- | --- | --- |
 | Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.4.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
-| macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Local HTTPS relay for launched apps and Telegram Desktop |
-| macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Same features as the Apple Silicon build |
+| macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.4.0) | Local HTTPS relay for launched apps and Telegram Desktop |
+| macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.4.0) | Same features as the Apple Silicon build |
 
 ## In-app updates
 

@@ -111,6 +111,9 @@ internal sealed class Controller(Settings settings) : IDisposable {
             }
             await Task.WhenAll(Test(0),Test(1),Telegram());
             if(gen==epoch)round++;
+        }catch{
+            Reset();
+            throw;
         }finally{Busy=false;}
     }
     public void Dispose(){Running=false;Reset();}

@@ -2,7 +2,7 @@ name: macOS packages
 on:
   push:
     branches: [main]
-    paths: ["Mac/**", "Checks/**", "Update*.cs", "ReleaseFeed.cs", "Engine/hosts.txt", "Engine/youtube.txt", ".github/workflows/mac.yml", "Community.cs", "TelegramTransport.cs", "Routes.cs", "Health.cs", "Support*.cs", "ThirdParty/**"]
+    paths: ["Mac/**", "Checks/**", "Update*.cs", "ReleaseFeed.cs", "Engine/hosts.txt", "Engine/youtube.txt", ".github/workflows/mac.yml", "Community.cs", "TelegramTransport.cs", "Routes.cs", "Health.cs", "TlsHello.cs", "Support*.cs", "ThirdParty/**"]
     tags: ["mac-v*.*.*"]
   workflow_dispatch:
 concurrency:
