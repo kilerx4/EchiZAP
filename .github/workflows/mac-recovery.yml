@@ -1,4 +1,4 @@
-name: Package a natively tested Mac release on Intel
+name: Verify and package Mac disk images on Intel
 on:
   push:
     branches: [main]
@@ -11,7 +11,7 @@ jobs:
   package:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-26-intel
-    timeout-minutes: 14
+    timeout-minutes: 22
     permissions:
       contents: write
       actions: read
@@ -20,22 +20,32 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require successful native CI on the exact tagged commit
+      - name: Validate the tag and previous native checks
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          read -r tag run < .github/mac-tested-release
+          read -r tag run retry < .github/mac-tested-release
           [[ "$tag" =~ ^mac-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$run" =~ ^[0-9]+$ ]]
           cp "releases/$tag.md" "$RUNNER_TEMP/notes.md"
           git checkout --detach "refs/tags/$tag"
           sha=$(git rev-parse HEAD)
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
-            jq -e --arg sha "$sha" '.head_sha == $sha and .conclusion == "success" and .path == ".github/workflows/mac.yml" and .head_branch == "main"'
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" |
-            jq -e '[.jobs[] | select(.conclusion == "success") | .name] | any(contains("osx-arm64")) and any(contains("osx-x64"))'
+          api="repos/$GITHUB_REPOSITORY/actions/runs"
+          gh api "$api/$run" | jq -e --arg sha "$sha" '.head_sha == $sha and .path == ".github/workflows/mac.yml" and .head_branch == "main"'
+          if [[ -z "$retry" ]]; then
+            gh api "$api/$run/jobs" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | any(contains("osx-arm64")) and any(contains("osx-x64"))'
+          else
+            [[ "$retry" =~ ^[0-9]+$ ]]
+            gh api "$api/$run/jobs" | jq -e 'any(.jobs[]; .conclusion == "success" and (.name | contains("osx-x64"))) and any(.jobs[]; .conclusion == "cancelled" and (.name | contains("osx-arm64")) and (.runner_name // "") == "")'
+            gh api "$api/$retry" | jq -e '.path == ".github/workflows/mac-arm-retry.yml" and .head_branch == "main"'
+            retrysha=$(gh api "$api/$retry" --jq .head_sha)
+            read -r previous source < <(git show "$retrysha:.github/mac-arm-retry")
+            [[ "$previous" == "$tag" ]]
+            gh api "$api/$source" | jq -e --arg sha "$sha" '.head_sha == $sha and .path == ".github/workflows/mac.yml"'
+            echo "RETRY=$retry" >> "$GITHUB_ENV"
+          fi
           echo "TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
@@ -48,10 +58,18 @@ jobs:
             bash Mac/package.sh "$rid"
             arch=arm64
             if [[ "$rid" == osx-x64 ]]; then arch=x86_64; fi
-            bin="dist/$rid/EchiZAP.app/Contents/MacOS"
+            image="dist/EchiZAP-$rid.dmg"
+            mnt=$(mktemp -d)
+            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$image"
+            app="$mnt/EchiZAP.app"
+            codesign --verify --strict --deep --verbose "$app"
+            [[ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" == "${TAG#mac-v}" ]]
+            bin="$app/Contents/MacOS"
+            lipo "$bin/EchiZAP.Mac" -verify_arch "$arch"
             for lib in "$bin"/*.dylib; do
               lipo "$lib" -verify_arch "$arch"
             done
+            hdiutil detach "$mnt"
           done
           test -s dist/osx-x64-ui.log
       - name: Publish both disk images together
@@ -61,6 +79,24 @@ jobs:
         run: |
           set -euo pipefail
           file="$RUNNER_TEMP/notes.md"
+          if [[ -n "${RETRY:-}" ]]; then
+            api="repos/$GITHUB_REPOSITORY/actions/runs/$RETRY"
+            for attempt in {1..32}; do
+              state=$(gh api "$api" --jq .status)
+              [[ "$state" == completed ]] && break
+              sleep 20
+            done
+            [[ "$state" == completed ]]
+            if gh release view "$TAG" >/dev/null 2>&1; then exit 0; fi
+            # A real test failure must block publication. Only accept a runner capacity timeout.
+            job=$(gh api "$api/jobs" --jq '.jobs[] | select(.name == "verify" and .conclusion == "cancelled" and (.runner_name // "") == "") | .id')
+            [[ "$job" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" | jq -e 'any(.[]; .message | test("not acquired by Runner|capacity constraints";"i"))'
+            echo >> "$file"
+            echo '**Проверка сборок.** Оба DMG собраны на Intel. Проверены образы, локальные подписи и архитектуры. Запуск приложения, интерфейс и обновление проверены только на Intel. На Apple Silicon приложение не запускали из-за нехватки машин GitHub Actions.' >> "$file"
+            echo >> "$file"
+            echo '**Build verification.** Both disk images were built on Intel. The images, ad hoc signatures and architectures were verified. Launch, UI and update tests ran on Intel only. No native Apple Silicon run was available due to GitHub Actions capacity.' >> "$file"
+          fi
           printf '\n## SHA-256\n\n' >> "$file"
           for image in dist/*.dmg; do
             hash=$(shasum -a 256 "$image" | awk '{print toupper($1)}')
