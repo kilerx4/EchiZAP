@@ -62,6 +62,7 @@ internal static class Offline {
             var portrait=resources.Cast<DictionaryEntry>().Single(x=>x.Key.ToString()=="portrait.png");
             using var stream=(Stream)portrait.Value!;
             Check(Convert.ToHexString(SHA256.HashData(stream))=="418B671CBFC9BA1C6DA73692D2429C9E01ED6D5FA267C68F8F2427DB011DF1DE","portrait byte-for-byte");
+            stream.Position=0;AvatarTests.Run(stream,Check);
             Check(asm.GetManifestResourceNames().Count(n=>n.StartsWith("Notice/"))>=9,"bundled notices");
             Ui.En=false;Check(Catalog.Names.Length==32 && Catalog.Voices.Length==9,"RU catalog");
             Ui.En=true;Check(Catalog.Names.Length==32 && Catalog.Voices.Length==9 && Catalog.Names.Concat(Catalog.Voices).Concat(Catalog.Routes).All(s=>s.All(c=>c<1024||c>1279)),"EN catalog");

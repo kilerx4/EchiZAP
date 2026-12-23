@@ -2,6 +2,10 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.6.0 · Windows + macOS · Avatar
+
+Both offline suites cover the default state, landscape JPEG and portrait PNG decoding, crop boundaries, zoom, square output, local reload, invalid inputs, replacement, corrupt saved files and restoring the original. The Mac UI smoke test also opens the editor in both languages. These checks use a temporary directory and bundled or generated fixtures.
+
 ## 2.5.0 · Windows · Antigravity
 
 - `--offline` checks exact CONNECT targets, installed paths, Windows TCP owner matching, rejection of foreign processes and domains, a mismatched TLS name, a bidirectional TLS exchange with a local fixture, counters and shutdown.

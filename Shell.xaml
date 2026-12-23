@@ -31,13 +31,27 @@
    </LinearGradientBrush></Border.Background>
    <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Grid Width="130" Height="130" HorizontalAlignment="Left">
+    <Button x:Name="AvatarButton" Background="Transparent" Click="EditAvatar" Padding="0" HorizontalAlignment="Left">
+    <Grid Width="130" Height="130">
+     <Grid.Resources>
+      <Style x:Key="AvatarHint" TargetType="Border">
+       <Setter Property="Opacity" Value="0"/>
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding IsMouseOver,ElementName=AvatarButton}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger>
+        <DataTrigger Binding="{Binding IsKeyboardFocused,ElementName=AvatarButton}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </Grid.Resources>
      <Ellipse Fill="{StaticResource Aurora}"/>
      <Ellipse Margin="2.5" Fill="#18131E"/>
-     <Ellipse Margin="6" RenderOptions.BitmapScalingMode="HighQuality">
+     <Ellipse x:Name="PortraitFace" Margin="6" RenderOptions.BitmapScalingMode="HighQuality">
       <Ellipse.Fill><ImageBrush ImageSource="Portrait.png" ViewboxUnits="RelativeToBoundingBox" Viewbox="0.218,0.223,0.529,0.35254" Stretch="Fill"/></Ellipse.Fill>
      </Ellipse>
+     <Border Style="{StaticResource AvatarHint}" Width="34" Height="34" Background="#30263F" BorderBrush="#CBBBFF" BorderThickness="1" CornerRadius="17" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,4,4">
+      <TextBlock Text="&#xE722;" HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16"/>
+     </Border>
     </Grid>
+    </Button>
     <Grid Grid.Column="1" Margin="4,2,2,2">
      <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <TextBlock FontFamily="Segoe UI Semibold" FontWeight="SemiBold" FontSize="32" HorizontalAlignment="Left"><Run Text="Echi" Foreground="#FFF9F5"/><Run Text="ZAP" Foreground="{StaticResource Aurora}"/></TextBlock>

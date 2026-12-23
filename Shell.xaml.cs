@@ -100,6 +100,7 @@ public partial class Shell:Window{
         Height=Math.Min(Height,SystemParameters.WorkArea.Height-20);
         Width=Math.Min(Width,SystemParameters.WorkArea.Width-20);
         Directory.CreateDirectory(folder);
+        InitAvatar();
         int[] cfg={0,0,0,8,3,0};
         try{int[]? saved=JsonSerializer.Deserialize<int[]>(File.ReadAllText(Settings));if(saved?.Length==6 && saved.Take(2).All(n=>n>=-1&&n<=32)&&saved[2]>=-1&&saved[2]<=3&&saved.Skip(3).All(n=>n>=0&&n<=31))cfg=saved;}catch{}
         for(int i=0;i<3;i++){

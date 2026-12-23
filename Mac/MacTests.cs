@@ -13,6 +13,8 @@ namespace EchiZAP;
 static class MacTests {
     public static async Task Run(){
         void Assert(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("OK "+name);}
+        using(var input=typeof(MacTests).Assembly.GetManifestResourceStream("Portrait.png")!)
+            AvatarTests.Run(input,Assert);
         await UpdateTests.Run(Assert);
         using var relay=new Relay(new Wire("test",1,IPAddress.Loopback));
         Assert(Relay.Service("discord.com")==0&&Relay.Service("gateway.discord.gg")==0&&Relay.Service("r1.googlevideo.com")==1,"domain lists");

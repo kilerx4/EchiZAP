@@ -9,7 +9,7 @@
   <ApplicationManifest>admin.manifest</ApplicationManifest>
   <DebugType>none</DebugType><Nullable>enable</Nullable>
   <AssemblyName>EchiZAP</AssemblyName><ApplicationIcon>EchiZAP.ico</ApplicationIcon>
-  <Version>2.5.0</Version>
+  <Version>2.6.0</Version>
   <DefineConstants>$(DefineConstants);ECHIZAP_WINDOWS</DefineConstants>
  </PropertyGroup>
  <ItemGroup><Resource Include="Portrait.png"/><EmbeddedResource Include="Notices\*" LogicalName="Notice/%(Filename)%(Extension)" /></ItemGroup>

@@ -78,6 +78,8 @@ public partial class Shell {
         localizing=true;
         try{
             PaintUpdates();
+            AvatarButton.ToolTip=Ui.L("Изменить фото","Change photo");
+            System.Windows.Automation.AutomationProperties.SetName(AvatarButton,AvatarButton.ToolTip.ToString());
             PrefsButton.ToolTip=Ui.L("Настройки","Settings");
             System.Windows.Automation.AutomationProperties.SetName(PrefsButton,PrefsButton.ToolTip.ToString());
             tray.ContextMenuStrip!.Items[3].Text=Ui.L("Настройки","Settings");

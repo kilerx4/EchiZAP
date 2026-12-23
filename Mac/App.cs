@@ -22,7 +22,7 @@ public sealed class App:Application {
         base.OnFrameworkInitializationCompleted();
     }
 }
-internal sealed class Dashboard:Window {
+internal sealed partial class Dashboard:Window {
     readonly Settings prefs=App.Smoke?new():Settings.Read();
     readonly Controller control;
     readonly UpdateSession updates=new();
@@ -57,6 +57,9 @@ internal sealed class Dashboard:Window {
         WindowStartupLocation=WindowStartupLocation.CenterScreen;Background=B("#13111B");
         using var img=typeof(App).Assembly.GetManifestResourceStream("Portrait.png")!;
         portrait=new Bitmap(img);En=prefs.English;
+        if(!App.Smoke&&AvatarPhoto.Saved(Options.Home) is {} saved){
+            avatar=saved;custom=Decode(saved);
+        }
         control=new Controller(prefs);
         Build();
         if(App.Updating){
@@ -69,12 +72,23 @@ internal sealed class Dashboard:Window {
         updates.Message+=msg=>notice.Text=msg;
         updates.Restart+=Close;
         Closing+=(_,e)=>{if(updates.Installing&&updates.State!=UpdateState.Restarting)e.Cancel=true;};
-        Closed+=(_,_)=>{App.Paused=!control.Running;updates.Dispose();timer.Stop();control.Dispose();log.Stop();portrait.Dispose();};
+        Closed+=(_,_)=>{App.Paused=!control.Running;updates.Dispose();timer.Stop();control.Dispose();log.Stop();custom?.Dispose();portrait.Dispose();};
         Opened+=async (_,_)=>{
             if(App.Smoke){
                 await Task.Delay(350);
                 foreach(bool en in new[]{true,false}){
                     En=en;Build();await Task.Delay(200);
+                    using(var sample=typeof(App).Assembly.GetManifestResourceStream("Portrait.png")!){
+                        var photo=AvatarPhoto.Read(sample);
+                        avatar=photo.Crop(new AvatarFrame(photo));
+                        Bitmap? preview=null;
+                        var editor=PhotoDialog(next=>{preview?.Dispose();preview=next;});
+                        editor.Show(this);await Task.Delay(150);
+                        if(editor.Bounds.Width<350||editor.Bounds.Height<350)throw new InvalidOperationException("Avatar layout");
+                        using var image=new RenderTargetBitmap(new PixelSize((int)editor.Bounds.Width,(int)editor.Bounds.Height));
+                        image.Render((Control)editor.Content!);image.Save(Path.Combine(Path.GetTempPath(),en?"echizap-avatar-en.png":"echizap-avatar-ru.png"));
+                        editor.Close();preview?.Dispose();avatar=null;
+                    }
                     using var bmp=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height));
                     bmp.Render((Control)Content!);bmp.Save(Path.Combine(Path.GetTempPath(),en?"echizap-en.png":"echizap-ru.png"));
                 }
@@ -92,8 +106,15 @@ internal sealed class Dashboard:Window {
         var brand=Row();
         var gradient=new LinearGradientBrush{StartPoint=RelativePoint.TopLeft,EndPoint=RelativePoint.BottomRight,
             GradientStops={new GradientStop(Color.Parse("#FAC6DC"),0),new GradientStop(Color.Parse("#AC8CFF"),.55),new GradientStop(Color.Parse("#ACF7D8"),1)}};
-        brand.Children.Add(new Border{Width=72,Height=72,CornerRadius=new CornerRadius(36),Padding=new Thickness(3),Background=gradient,
-            Child=new Border{CornerRadius=new CornerRadius(33),Background=new ImageBrush(portrait){Stretch=Stretch.UniformToFill,AlignmentY=AlignmentY.Top}}});
+        var avatarButton=Button("",()=>_=EditPhoto());
+        avatarButton.BorderThickness=new Thickness(0);avatarButton.Padding=new Thickness(3);avatarButton.Width=avatarButton.Height=72;
+        avatarButton.Background=gradient;avatarButton.CornerRadius=new CornerRadius(36);
+        avatarButton.Cursor=new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+        avatarButton.Content=avatarFace=new Border{Width=66,Height=66,CornerRadius=new CornerRadius(33),Background=CurrentPhoto()};
+        var label=L("Изменить фото","Change photo");
+        ToolTip.SetTip(avatarButton,label);
+        Avalonia.Automation.AutomationProperties.SetName(avatarButton,label);
+        brand.Children.Add(avatarButton);
         var title=Text("EchiZAP",28);title.FontWeight=FontWeight.Bold;title.Foreground=gradient;
         brand.Children.Add(new StackPanel{VerticalAlignment=VerticalAlignment.Center,Children={title,Text("macOS   /   "+SupportLog.Version+"     •     avgrain")}});
         var tools=Row();

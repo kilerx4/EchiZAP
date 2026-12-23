@@ -8,9 +8,15 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.5.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
-| macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.4.0) | Local HTTPS relay for launched apps and Telegram Desktop |
-| macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.4.0) | Same features as the Apple Silicon build |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.6.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
+| macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Local HTTPS relay for launched apps and Telegram Desktop |
+| macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Same features as the Apple Silicon build |
+
+## Change your photo
+
+Click the round portrait in the main window, then **Choose photo…**. Select a JPG or PNG up to 25 MB, 40 megapixels and 16,384 pixels per side. Drag to position, use the slider or scroll to zoom, then click **Save**. **Cancel** discards your edits. Choose **Restore Echidna → Save** to return to the original.
+
+EchiZAP keeps a cropped 384 × 384 PNG locally. It does not keep the original file path, upload the photo or add it to diagnostic archives. The portrait persists across restarts and updates. You can move or delete the original after saving.
 
 ## Antigravity for Windows · Experimental
 

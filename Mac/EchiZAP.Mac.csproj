@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <DefineConstants>$(DefineConstants);MAC_APP</DefineConstants>
-    <Version>2.4.0</Version>
+    <Version>2.6.0</Version>
     <Nullable>enable</Nullable>
     <DebugType>none</DebugType>
     <NuGetAuditMode>all</NuGetAuditMode>
@@ -11,7 +11,7 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24"/>
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24"/>
-    <Compile Include="../TlsHello.cs;../TelegramTransport.cs;../BridgeTests.cs;../Routes.cs;../ThirdParty/*.cs;../Community.cs;../SupportLog.cs;../LocalStore.cs;../Health.cs;../SupportTests.cs;../ReleaseFeed.cs;../Update*.cs"/>
+    <Compile Include="../AvatarPhoto.cs;../AvatarTests.cs;../TlsHello.cs;../TelegramTransport.cs;../BridgeTests.cs;../Routes.cs;../ThirdParty/*.cs;../Community.cs;../SupportLog.cs;../LocalStore.cs;../Health.cs;../SupportTests.cs;../ReleaseFeed.cs;../Update*.cs"/>
     <EmbeddedResource Include="../Portrait.png;../Engine/hosts.txt;../Engine/youtube.txt;../Notices/WTelegramClient.txt" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

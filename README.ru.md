@@ -1,6 +1,12 @@
 # EchiZAP
 
-[Что нового](CHANGELOG.md) · [English](README.md) · [Windows](https://github.com/kilerx4/EchiZAP/releases/download/v2.5.0/EchiZAP.exe) · [macOS](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.4.0) · [Проверки](TESTS.md) · Владелец **avgrain**
+[Что нового](CHANGELOG.md) · [English](README.md) · [Windows](https://github.com/kilerx4/EchiZAP/releases/download/v2.6.0/EchiZAP.exe) · [macOS](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) · [Проверки](TESTS.md) · Владелец **avgrain**
+
+## Как поменять аватарку
+
+Нажмите на круглый портрет в главном окне и выберите **«Выбрать фото…»**. Подойдёт JPG или PNG до 25 МБ и 40 Мп, не более 16 384 пикселей по каждой стороне. Перетащите фото внутри круга, настройте масштаб ползунком или прокруткой и нажмите **«Сохранить»**. **«Отмена»** оставит текущую фотографию. Чтобы вернуть исходный портрет, нажмите **«Вернуть Ехидну» → «Сохранить»**.
+
+EchiZAP хранит на компьютере только обрезанную копию PNG 384 × 384. Программа не сохраняет путь к исходнику, не загружает фото на сервер и не добавляет его в архив диагностики. Аватарка остаётся после перезапуска и обновления. Оригинал можно переместить или удалить.
 
 ## Antigravity для Windows · Эксперимент
 

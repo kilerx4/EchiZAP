@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.6.0 · Windows + macOS
+
+[Windows](releases/v2.6.0.md) · [macOS](releases/mac-v2.6.0.md)
+
+Нажмите на портрет, чтобы выбрать фотографию, настроить кадр и сохранить её на компьютере. Исходный портрет Ехидны можно вернуть в любой момент.
+
+Click the portrait to choose a photo, adjust the crop and save it locally. Restore the original Echidna portrait at any time.
+
 ## 2.5.0 · Windows
 
 [Описание и загрузка / Release notes and download](releases/v2.5.0.md)
