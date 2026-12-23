@@ -48,7 +48,7 @@ internal static class Catalog{
 }
 internal record Tick(long Time,int Id,int Ms,bool Active);
 internal record Result(int Id,int Count,int Wins,int Last,int Median,int Score,long Age,int Streak);
-internal class Ranking {
+internal partial class Ranking {
     public List<Tick> Samples {get;set;}=new();
     public int Winner {get;set;}
     public long Switched {get;set;}
@@ -118,18 +118,19 @@ internal class Journal {
                 j.Sets[1]=new Ranking{Winner=0};
                 j.YouTubeProbeVersion=1;
             }
-            // Older Discord scores counted tiny API replies even if the UI body was cut off.
-            if(j.DiscordProbeVersion<1){
+            // v2 counts only complete page, script, API and Gateway ACK checks.
+            if(j.DiscordProbeVersion<2){
                 j.Sets[0]=new Ranking{Winner=22};
-                j.DiscordProbeVersion=1;
+                j.History.RemoveAll(x=>x.Id==0);
+                j.DiscordProbeVersion=2;
             }
             foreach(var s in j.Sets)s.Trim(Ranking.Now);
             return j;
-        }catch{var j=new Journal{YouTubeProbeVersion=1,DiscordProbeVersion=1};j.Sets[0].Winner=22;j.Sets[1].Winner=0;return j;}
+        }catch{var j=new Journal{YouTubeProbeVersion=1,DiscordProbeVersion=2};j.Sets[0].Winner=22;j.Sets[1].Winner=0;return j;}
     }
     public void Save(string path){
         if(path=="")return;
-        DiscordProbeVersion=YouTubeProbeVersion=1;
+        DiscordProbeVersion=2;YouTubeProbeVersion=1;
         History.RemoveAll(x=>x.Time<Ranking.Now-86400);foreach(var s in Sets)s.Trim(Ranking.Now);
         var tmp=path+".tmp";File.WriteAllText(tmp,JsonSerializer.Serialize(this));File.Move(tmp,path,true);
     }

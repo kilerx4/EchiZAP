@@ -2,6 +2,13 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.7.0 · Windows
+
+[Скачать / Download](https://github.com/kilerx4/EchiZAP/releases/download/v2.7.0/EchiZAP.exe) · [Подробности / Details](releases/v2.7.0.md)
+
+- Автоподбор Discord проверяет страницу, весь основной скрипт, API и подтверждение шлюза. Быстрый ответ не скрывает обрыв загрузки. Рейтинг сначала учитывает стабильность.
+- Discord Auto verifies the page, entire main script, API and gateway heartbeat. Light checks cannot mask a failed download. Confirmed reliability takes priority over speed.
+
 ## 2.6.1 · Windows
 
 [Скачать / Download](https://github.com/kilerx4/EchiZAP/releases/download/v2.6.1/EchiZAP.exe) · [Подробности / Details](releases/v2.6.1.md)

@@ -29,6 +29,7 @@ internal static class Offline {
             SupportTests.Run(Check);
             await UpdateTests.Run(Check);
             await DnsTests.Run(Check);
+            await DiscordProbeTests.Run(Check);
             await AntigravityTests.Run(Check);
             var duplicate=Engine.BuildFor(new[]{0,0,-1},7,CaptureScope.Samples,"EchiZAP (1).exe");
             Check(duplicate.Contains("--applist=probe:\"EchiZAP (1).exe\" ")&&!duplicate.Contains("probe:EchiZAP.exe"),"duplicate download uses actual name only");
@@ -93,11 +94,14 @@ internal static class Offline {
             Check(!startupVoice.Launching,"Discord ready clears startup warning");
             var legacyFile=Path.GetTempFileName();
             try{
-                var oldBook=new Journal();oldBook.Sets[0].Winner=17;oldBook.Sets[0].Add(17,300,true);
+                var oldBook=new Journal{DiscordProbeVersion=1};oldBook.Sets[0].Winner=17;oldBook.Sets[0].Add(17,300,true);
                 oldBook.Sets[1].Winner=12;oldBook.YouTubeProbeVersion=1;oldBook.VoiceIndex=4;
                 File.WriteAllText(legacyFile,System.Text.Json.JsonSerializer.Serialize(oldBook));
                 var freshBook=Journal.Read(legacyFile);
                 Check(freshBook.Sets[0].Winner==22&&freshBook.Sets[0].Samples.Count==0&&freshBook.Sets[1].Winner==12&&freshBook.VoiceIndex==4,"Discord short-only rankings retired independently");
+                freshBook.Sets[0].Add(22,1200,true);freshBook.Save(legacyFile);
+                var restored=Journal.Read(legacyFile);
+                Check(restored.DiscordProbeVersion==2&&restored.Sets[0].Samples.Count==1,"Discord full history survives restart");
             }finally{File.Delete(legacyFile);}
             var late=new Sample(0);
             using(var fast=await Connector.First(new[]{0,1},10,async (id,ct)=>{

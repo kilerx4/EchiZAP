@@ -14,7 +14,7 @@ namespace EchiZAP;
 // Closed schema. No URLs, adapter names, IPs, user identifiers, free text or exception messages.
 internal enum Area { App, Discord, YouTube, Telegram, Voice, Engine }
 internal enum ActionKind { Start, Exit, Pause, Resume, Network, Mode, Probe, Candidate, Switch, VoiceStats,
-    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool, Update, ProbeStages, CandidateStages, DiscordStart }
+    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool, Update, ProbeStages, CandidateStages, DiscordStart, FullCheck, FullCandidate }
 internal enum Outcome { Ok, Failed, Slow, Unverified, Timeout, Dns, Tls, Tcp, Http, WebSocket, NoReply, NoNetwork,
     Auto, Manual, Off, Backup, Faster, Waiting, Connected, Receiving, Stalled, Split, Direct, Tunnel, Unknown,
     Access, Storage, Busy, Cancelled, Partial }
@@ -54,6 +54,8 @@ internal sealed class SupportLog {
         System.Net.WebSockets.WebSocketException=>Outcome.WebSocket,System.Security.Authentication.AuthenticationException=>Outcome.Tls,
         System.Net.Http.HttpRequestException=>Outcome.Http,IOException=>Outcome.Storage,_=>Outcome.Failed};
     internal static Outcome Code(Sample s)=>s.Ok?(s.Ms>2500?Outcome.Slow:Outcome.Ok):s.Error switch {
+        "JS" or "HTML" or "JS timeout" or "HTML timeout"=>Outcome.Partial,
+        "WS timeout"=>Outcome.WebSocket,"API timeout"=>Outcome.Timeout,
         "DNS"=>Outcome.Dns,"TLS"=>Outcome.Tls,"no TCP" or "нет TCP"=>Outcome.Tcp,
         "timeout" or "таймаут"=>Outcome.Timeout,
         "incomplete page" or "неполная страница" or "interrupted download" or "обрыв загрузки"=>Outcome.Partial,
@@ -63,6 +65,9 @@ internal sealed class SupportLog {
         Add(candidate?ActionKind.Candidate:ActionKind.Probe,(Area)(id+1),
             !r.Ok?Outcome.Failed:!r.Verified?Outcome.Unverified:r.Ms>2500?Outcome.Slow:Outcome.Ok,
             profile,r.Front.Ms,r.Data.Ms,r.Verified?1:0,first:Code(r.Front),second:Code(r.Data));
+        if(r.Full)Add(candidate?ActionKind.FullCandidate:ActionKind.FullCheck,Area.Discord,
+            !r.Verified?Outcome.Unverified:r.Ok?Outcome.Ok:Outcome.Failed,profile,r.Front.Ms,r.Data.Ms,
+            first:Code(r.Front),second:Code(r.Data));
         if(r.Stages is {} s&&(!r.Verified||!r.Ok))
             Add(candidate?ActionKind.CandidateStages:ActionKind.ProbeStages,(Area)(id+1),
                 r.Verified?Outcome.Failed:Outcome.Unverified,profile,s.Expected,s.Resolved,s.Tcp,s.Confirmed,s.Tls);

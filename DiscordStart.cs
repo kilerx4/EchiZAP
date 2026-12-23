@@ -12,7 +12,6 @@ namespace EchiZAP;
 
 internal static class DiscordStart {
     internal const string Page="https://discord.com/app",Assets="https://discord.com/assets/";
-    internal const string Gateway="https://gateway.discord.gg/?v=10&encoding=json";
     static int rotation;
     internal static string? Asset(string html){
         if(!html.Contains("</html>",StringComparison.OrdinalIgnoreCase))return null;
@@ -20,10 +19,10 @@ internal static class DiscordStart {
             RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
         return match.Success?Assets+match.Groups[1].Value:null;
     }
-    static async Task<IPAddress[]> Addresses(string host,CancellationToken cancel){
+    internal static async Task<IPAddress[]> Addresses(string host,CancellationToken cancel){
         var result=await SecureDns.Lookup(host,cancel);
         if(!result.All(PublicNode.Public))throw new IOException();
-        return result.Where(CaptureScope.IsDiscord).Distinct().Take(5).ToArray();
+        return result.Where(CaptureScope.IsDiscord).Distinct().OrderBy(ip=>ip.ToString(),StringComparer.Ordinal).Take(5).ToArray();
     }
     internal static async Task<Sample> CheckPage(Wire wire){
         try{
@@ -49,33 +48,15 @@ internal static class DiscordStart {
     internal static bool IsOpen=>Process.GetProcessesByName("Discord").AnyAndDispose();
     internal static async Task<IPAddress?> Pick(Wire link,int profile,bool gateway,CancellationToken stop){
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(stop);
-        limit.CancelAfter(12500);
+        limit.CancelAfter(18000);
         var ct=limit.Token;
         var addresses=await Addresses(gateway?"gateway.discord.gg":"discord.com",ct);
-        // Race only independent public checks, never authenticated client traffic.
-        async Task<IPAddress?> Test(IPAddress ip,int order){
-            try{
-                if(order>0)await Task.Delay(350*order,ct);
-                var w=link with{Candidate=profile,Ports=new(),Progress=new()};
-                long before=Environment.TickCount64;
-                string? script=null;
-                var first=await Probes.Check(w,gateway?Gateway:Page,ip,s=>script=s,ct);
-                if(!first.Ok)return null;
-                if(!gateway&&(script==null||!(await Probes.Check(w,script,ip,cancel:ct)).Ok))return null;
-                await Task.Delay(80,ct);
-                if(w.Ports.Distinct().Count(p=>Engine.Seen(p,before))<(gateway?1:2))return null;
-                return ip;
-            }catch{return null;}
-        }
-        var pending=addresses.Select((ip,i)=>Test(ip,i)).ToList();
-        while(pending.Count>0){
-            var done=await Task.WhenAny(pending);
-            pending.Remove(done);
-            if(await done is {} found){
-                limit.Cancel();
-                await Task.WhenAll(pending);
-                return found;
-            }
+        // Try one download at a time. Never start five large transfers in parallel.
+        foreach(var ip in addresses){
+            if(ct.IsCancellationRequested)break;
+            var leg=await DiscordProbe.Leg(link,profile,ip,gateway,ct);
+            if(leg.Verified&&leg.Sample.Ok&&!ct.IsCancellationRequested)return ip;
+            if(leg.Sample.Error=="HTTP 429")throw new System.Net.Http.HttpRequestException("HTTP 429",null,HttpStatusCode.TooManyRequests);
         }
         return null;
     }
@@ -83,7 +64,36 @@ internal static class DiscordStart {
 
 public partial class Shell {
     bool dcLaunching;
-    DateTime nextDiscordPage;
+    DateTime nextDiscordPage,nextDiscordSpare,discordBackoff,lastDiscordPage;
+    CancellationTokenSource? activeDownload,spareDownload;
+    void CancelDownloads(){
+        activeDownload?.Cancel();spareDownload?.Cancel();launchLife?.Cancel();
+        nextDiscordPage=nextDiscordSpare=lastDiscordPage=default;
+    }
+    async Task<Report?> FullDownload(Wire link,int id,bool spare){
+        if(spare&&(activeDownload!=null||dcLaunching))return null;
+        using var life=new CancellationTokenSource();
+        if(spare)spareDownload=life;
+        else{spareDownload?.Cancel();activeDownload=life;}
+        try{
+            int gen=generation,pid=engine.Pid;
+            var result=await DiscordProbe.Run(link,id,book.Sets[0].Round(id),life.Token);
+            if(life.IsCancellationRequested||gen!=generation||pid==0||engine.Pid!=pid||!running||shutting||VpnHold||pending)return null;
+            var now=DateTime.UtcNow;
+            if(result.RateLimited)discordBackoff=now.AddMinutes(3);
+            if(!spare){
+                lastDiscordPage=now;
+                if(result.RateLimited)nextDiscordSpare=discordBackoff;
+                nextDiscordPage=result.Ok&&result.Verified?now.AddMinutes(prefs.Quiet?45:15):now.AddSeconds(45);
+                if(!result.Ok&&!result.RateLimited)nextDiscordSpare=default;
+            }else{
+                bool backup=book.Sets[0].DiscordTable(Ranking.Now).Any(x=>x.Id!=cards[0].Rule.Effective&&x.Last>=0&&x.Age<1800);
+                int delay=!cards[0].Healthy?45:backup?300:60;
+                nextDiscordSpare=now.AddSeconds(delay*(prefs.Quiet?3:1));
+            }
+            return result;
+        }finally{if(spare)spareDownload=null;else activeDownload=null;}
+    }
     CancellationTokenSource? launchLife;
     async void LaunchDiscord(object sender,RoutedEventArgs e){
         if(dcLaunching||preview||shutting||!running||VpnHold||!engine.Alive||wire==null||cards[0].Rule.Effective<0)return;
@@ -92,20 +102,25 @@ public partial class Shell {
                 "Discord is open. Quit it from the tray first, then click again."),Card.Amber);return;
         }
         if(busy){Event(L("Дождитесь окончания проверки.","Wait for the current check."));return;}
-        using var life=new CancellationTokenSource(28000);
+        if(DateTime.UtcNow<discordBackoff){Event(L("Discord ограничил частоту запросов. Повторите позже.","Discord rate limit. Try again later."));return;}
+        spareDownload?.Cancel();
+        using var life=new CancellationTokenSource(45000);
         launchLife=life;dcLaunching=true;Paint();
         try{
             var client=DiscordStart.FindClient();
             var link=wire;
             int gen=generation;
             int initial=cards[0].Rule.Effective;
-            var plans=cards[0].Rule.Mode==0?new[]{initial,22,17}.Distinct():new[]{initial};
+            var plans=cards[0].Rule.Mode==0?book.Sets[0].DiscordTable(Ranking.Now)
+                .Where(x=>x.Last>=0&&x.Age<=1800).Select(x=>x.Id).Prepend(initial)
+                .Concat(new[]{22,2,9}).Distinct().Take(3).ToArray():new[]{initial};
             foreach(int plan in plans){
                 if(VpnHold||life.IsCancellationRequested||!engine.Alive||shutting||!running||gen!=generation)return;
                 Event(L($"Discord · проверяем окно, скрипт и шлюз · профиль {plan+1}",
                     $"Discord · testing page, script and gateway · profile {plan+1}"));
                 var results=await Task.WhenAll(DiscordStart.Pick(link,plan,false,life.Token),DiscordStart.Pick(link,plan,true,life.Token));
                 nextVpn=default;ReadVpn();
+                if(life.IsCancellationRequested&&!VpnHold&&running&&gen==generation)Event(L("Discord · время проверки истекло.","Discord · launch checks timed out."),Card.Amber);
                 if(VpnHold||life.IsCancellationRequested||shutting||!running||gen!=generation||!engine.Alive||DiscordStart.IsOpen)return;
                 Log.Add(ActionKind.DiscordStart,Area.Discord,results.All(x=>x!=null)?Outcome.Connected:Outcome.Failed,
                     plan+1,results[0]==null?0:1,results[1]==null?0:1);
@@ -126,6 +141,9 @@ public partial class Shell {
                 return;
             }
             Event(L("Discord · нет подтверждённого маршрута для окна и шлюза.","Discord · no confirmed route to both page and gateway."),Card.Red);
+        }catch(System.Net.Http.HttpRequestException ex) when(ex.StatusCode==HttpStatusCode.TooManyRequests){
+            discordBackoff=DateTime.UtcNow.AddMinutes(3);
+            Event(L("Discord ограничил частоту запросов. Пауза 3 минуты.","Discord rate limit. Paused for 3 minutes."),Card.Amber);
         }catch(FileNotFoundException){Event(L("Не найден Discord в %LocalAppData%\\Discord.","Discord missing in %LocalAppData%\\Discord."),Card.Red);}
         catch(Exception){if(!life.IsCancellationRequested)Event(L("Не удалось проверить адреса или запустить Discord.","Could not verify addresses or start Discord."),Card.Red);}
         finally{launchLife=null;dcLaunching=false;if(!shutting)Paint();}

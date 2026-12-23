@@ -21,15 +21,19 @@ static class Tests{
             var log=Journal.Read(cache);
             int[] seeds={14,15,3,1,8,2,27,29};
             foreach(int i in seeds){
-                var r=await Task.WhenAll(Probes.Matched(0,wire,i),Probes.Matched(1,wire,i));
+                var r=await Task.WhenAll(DiscordProbe.Run(wire,i,log.Sets[0].Round(i),default),Probes.Matched(1,wire,i));
                 Print($"{i+1} {r[0].Ms} {r[1].Ms} {r[0].Verified} {r[1].Verified}");
-                if(r.Any(x=>x.Detail.Contains("429")))break;
-                for(int n=0;n<2;n++)log.Sets[n].Add(i,r[n].Verified?r[n].Ms:-2,false);
+                if(r.Any(x=>x.RateLimited))break;
+                log.Sets[0].RecordDiscord(i,r[0],false);
+                log.Sets[1].Add(i,r[1].Verified?r[1].Ms:-2,false);
                 await Task.Delay(1500);
             }
-            for(int n=0;n<2;n++){
+            log.Sets[0].SelectDiscord(log.Sets[0].Winner,false,Ranking.Now);
+            {
+                const int n=1;
                 var best=log.Sets[n].Table(32).FirstOrDefault(x=>x.Wins>=2&&x.Last>=0);
                 if(best!=null)log.Sets[n].Winner=best.Id;
+                Print("best 0 "+(log.Sets[0].Winner+1));
                 Print("best "+n+" "+(log.Sets[n].Winner+1));
             }
             log.Save(cache);Print("DONE");
@@ -48,15 +52,18 @@ static class Tests{
             string cache=Path.Combine(folder,"network-"+Catalog.Network(wire)+".json");
             var log=Journal.Read(cache);
             for(int i=0;i<32;i++){
-                var r=await Task.WhenAll(Probes.Matched(0,wire,i),Probes.Matched(1,wire,i));
+                var r=await Task.WhenAll(DiscordProbe.Run(wire,i,log.Sets[0].Round(i),default),Probes.Matched(1,wire,i));
                 Print($"{i+1} {r[0].Ms} {r[1].Ms} {r[0].Verified} {r[1].Verified} {r[0].Detail}   {r[1].Detail}");
                 if(Engine.LastError!=""){Print(Engine.LastError);Engine.LastError="";continue;}
                 if(pid!=engine.Pid)throw new IOException("unexpected PID");
-                if(r.Any(x=>x.Detail.Contains("429")))break;
-                for(int n=0;n<2;n++)log.Sets[n].Add(i,r[n].Verified?r[n].Ms:-2,false);
+                if(r.Any(x=>x.RateLimited))break;
+                log.Sets[0].RecordDiscord(i,r[0],false);
+                log.Sets[1].Add(i,r[1].Verified?r[1].Ms:-2,false);
                 await Task.Delay(1300);
             }
-            for(int n=0;n<2;n++){
+            log.Sets[0].SelectDiscord(log.Sets[0].Winner,false,Ranking.Now);
+            {
+                const int n=1;
                 var best=log.Sets[n].Table(32).FirstOrDefault(x=>x.Wins>0&&x.Last>=0);
                 if(best!=null)log.Sets[n].Winner=best.Id;
             }

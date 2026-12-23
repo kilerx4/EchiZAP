@@ -53,14 +53,14 @@ internal sealed class Inspector:Window {
         var book=app.book;var r=book.Sets[g];int active=g<2?app.Selected(g):g==2?book.VoiceIndex:app.TelegramPriority(g);
         top.Text=app.WireLabel+"   ·   "+app.raceText+"   ·   Zapret2 #"+app.Module;
         string[] names=g<2?Catalog.Names:g==2?Catalog.Voices:Catalog.Routes;
-        var order=r.Table(names.Length).Where(x=>g is not (3 or 4)||x.Id!=1).ToArray();
+        var order=(g==0?r.DiscordTable(Ranking.Now):r.Table(names.Length)).Where(x=>g is not (3 or 4)||x.Id!=1).ToArray();
         var time=Ranking.Now;
         var points=(g<2?book.History.Where(x=>x.Id==g):r.Samples.Where(x=>x.Ms!=-2)).Where(x=>time-x.Time<86400).ToArray();
         int n=points.Length,k=points.Count(x=>x.Ms>=0);
         string rate=n==0?"—":(100d*k/n).ToString("F1")+"%";
         summary.Text=Ui.En?$"Last 24 hours   ·   {k} of {n} successful   ·   {rate}     /     Profiles with a successful sample   {order.Count(x=>x.Wins>0)} of {order.Length}":$"{(g<2?"Активный сервис":"Замеры группы")} за сутки   ·   {k} из {n} успешно   ·   {rate}     /     Вариантов с успешным замером   {order.Count(x=>x.Wins>0)} из {order.Length}";
-        description.Text=g switch{0=>Ui.L("Проверяются API и WebSocket Discord.  ","Discord API and WebSocket.  ")+app.Quality,1=>app.YtLabel+Ui.L("   ·   Входящие данные проходят напрямую.","   ·   Incoming data stays direct."),2=>app.Quality+Ui.L("  Вызовы автоматически не создаются.","  No calls are initiated automatically."),_=>app.TgMedia+Ui.L("   ·   В таблице — время до служебного ответа Telegram.","   ·   Time to a valid Telegram response.")};
-        foot.Text=Ui.L("Рейтинг учитывает последние 12 замеров за сутки, задержку, разброс и ошибки. Профиль меняется для новых соединений.","Rankings use the last 12 daily samples, latency, variation and errors. Only new connections switch profiles.");
+        description.Text=g switch{0=>Ui.L("Полная загрузка страницы, JS, API и подтверждение шлюза.  ","Full page, JS, API and gateway ACK.  ")+app.Quality,1=>app.YtLabel+Ui.L("   ·   Входящие данные проходят напрямую.","   ·   Incoming data stays direct."),2=>app.Quality+Ui.L("  Вызовы автоматически не создаются.","  No calls are initiated automatically."),_=>app.TgMedia+Ui.L("   ·   В таблице — время до служебного ответа Telegram.","   ·   Time to a valid Telegram response.")};
+        foot.Text=g==0?Ui.L("В рейтинге только полные проверки. Сначала стабильность, затем скорость. Для плановой смены нужны два успеха подряд.","Only full checks count. Reliability comes first. Routine switches require two consecutive passes."):Ui.L("Рейтинг учитывает последние 12 замеров за сутки, задержку, разброс и ошибки. Профиль меняется для новых соединений.","Rankings use the last 12 daily samples, latency, variation and errors. Only new connections switch profiles.");
         events.Text=book.Switches.Count>0?string.Join("\n",book.Switches.Take(3).Select(Ui.TranslateLog)):Ui.L("Пока нет автоматических переключений.","No automatic switches yet.");
         var key=$"{app.network}:{g}:{n}:{active}:{time/30}:{r.Samples.Count}:{r.Samples.LastOrDefault()?.Time}";
         if(key==signature)return;signature=key;
@@ -74,6 +74,7 @@ internal sealed class Inspector:Window {
         rows.Children.Clear();
         foreach(var a in order){
             string state=a.Id==active?(g<2?Ui.L("Выбран","Selected"):g==2?Ui.L("След. вход","Next call"):Ui.L("Приоритет","Preferred")):a.Count==0?Ui.L("Нет данных","No data"):a.Last<0?Ui.L("Сбой","Failed"):a.Last>2500?Ui.L("Медленно","Slow"):a.Wins>1?Ui.L("Резерв","Backup"):Ui.L("Первый успех","First success");
+            if(g==0&&a.Id!=active&&a.Last>=0)state=r.Stable(a,time)?Ui.L("Резерв","Backup"):Ui.L("Перепроверка","Recheck");
             rows.Children.Add(Row(new[]{(a.Id+1).ToString("00"),names[a.Id],a.Count==0?"—":a.Wins+" / "+a.Count,a.Median<0?"—":a.Median+Ui.L(" мс"," ms"),a.Last<0?(a.Count>0?Ui.L("Сбой","Failed"):"—"):a.Last+Ui.L(" мс"," ms"),state},a.Id==active));
         }
     }

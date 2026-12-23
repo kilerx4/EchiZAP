@@ -176,7 +176,7 @@ public partial class Shell:Window{
         }catch{Event(Ui.L("Не удалось сохранить выбор профилей.","Could not save profile settings."),Card.Amber);}
     }
     public void OpenWindow(){Show();WindowState=WindowState.Normal;Activate();}
-    void Quit(){shutting=true;Backup();timer.Stop();if(!busy){quitting=true;Close();}}
+    void Quit(){shutting=true;CancelDownloads();Backup();timer.Stop();if(!busy){quitting=true;Close();}}
     void Notify(string msg){
         if(prefs.Notify&&!IsVisible)tray.ShowBalloonTip(4500,"EchiZAP",msg,Forms.ToolTipIcon.Info);
     }
@@ -189,7 +189,7 @@ public partial class Shell:Window{
         if(Events.Children.Count>60)Events.Children.RemoveAt(60);
     }
     void Toggle(){
-        if(!ready||shutting)return;generation++;nextRace=default;nextVpn=default;ReadVpn();
+        if(!ready||shutting)return;generation++;CancelDownloads();nextRace=default;nextVpn=default;ReadVpn();
         running=!running;if(!running){launchLife?.Cancel();StopAntigravity();StopTelegram();engine.Stop();}Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
         foreach(var c in cards){c.Clear();}
         Event(running?Ui.L("Возобновляем работу.","Resuming."):Ui.L("Модуль остановлен пользователем.","Stopped by user."));
@@ -200,7 +200,7 @@ public partial class Shell:Window{
     void Request(){if(!running||!ready||VpnHold)return;refreshRequested=true;Step();}
     void Change(int id){
         if(localizing)return;
-        if(!ready)return;generation++;nextRace=default;
+        if(!ready)return;generation++;CancelDownloads();nextRace=default;
         var c=cards[id];int m=c.Picker.SelectedIndex;
         if(m<0)return;c.Rule.Mode=m==c.Picker.Items.Count-1?-1:m;c.Clear();
         Log.Add(ActionKind.Mode,(Area)(id+1),c.Rule.Mode<0?Outcome.Off:c.Rule.Mode==0?Outcome.Auto:Outcome.Manual,c.Rule.Effective+1);
@@ -242,7 +242,7 @@ public partial class Shell:Window{
         tray.Text="EchiZAP  ·  "+h;
     }
     void Problem(Exception e){
-        generation++;
+        generation++;CancelDownloads();
         Log.Add(ActionKind.Fault,Area.Engine,SupportLog.Error(e));
         error=e.Message;StopAntigravity();running=false;pending=false;
         StopTelegram();try{engine.Stop();}catch{}
@@ -279,7 +279,7 @@ public partial class Shell:Window{
                     Log.Add(ActionKind.Network,Area.App,wire==null?Outcome.NoNetwork:Outcome.Connected);
                     foreach(var c in cards)c.Clear();
                     if(wire!=null)LoadNetwork(wire);
-                    else{generation++;rateText="";}
+                    else{generation++;CancelDownloads();rateText="";}
                     Event(wire==null?Ui.L("Адаптер недоступен. Подбор приостановлен.","No adapter. Auto selection paused."):Ui.L("Проверки через ","Checks via ")+wire.Name+".");
                 }
                 if(wire==null){
@@ -324,7 +324,8 @@ public partial class Shell:Window{
             refreshRequested=false;Paint();
             var route=wire;
             if(cards[0].Rule.Effective>=0)voice.Read();
-            if(manual||voice.Launching||cards[0].Last==null)nextDiscordPage=default;
+            if(manual||cards[0].Last==null||voice.LaunchStalled&&DateTime.UtcNow-lastDiscordPage>TimeSpan.FromSeconds(60))
+                nextDiscordPage=default;
             var tasks=cards.Select((c,i)=>c.Rule.Effective<0?Task.FromResult<Report?>(null):Probe(i,route)).ToArray();
             var results=await Task.WhenAll(tasks);
             if(pending||!running||shutting)return;
@@ -344,18 +345,26 @@ public partial class Shell:Window{
                 Log.Probe(i,i==2?0:c.Rule.Effective+1,r);
                 c.Add(r);
                 bool issue=i==0&&(voice.Issue||voice.Launching);
-                bool bad=!c.Healthy||issue;
+                bool bad=!c.Healthy||issue||!r.Verified;
                 string reason=issue?(voice.VoiceBad||voice.Launching?voice.Status:Ui.L("нет связи со шлюзом","gateway unavailable")):!r.Ok?r.Detail:Ui.L("ответ ","response ")+r.Ms+Ui.L(" мс"," ms");
-                if(old==null||old.Ok!=r.Ok||(old.Ms>2500)!=(r.Ms>2500))
+                if((!c.Incomplete||r.Full||!r.Ok)&&(old==null||old.Ok!=r.Ok||(old.Ms>2500)!=(r.Ms>2500)||r.Full&&!r.Ok))
                     Event(c.Name+"  ·  "+(bad?reason:Ui.L("ответ ","response ")+r.Ms+Ui.L(" мс"," ms")),bad?Card.Amber:Card.Green);
                 var track=book.Sets[i];
-                book.History.Add(new Tick(Ranking.Now,i,r.Ms,true));
+                if(i!=0||r.Full&&r.Verified&&!r.RateLimited)book.History.Add(new Tick(Ranking.Now,i,r.Ms,true));
                 if(i==2)continue;
                 int id=c.Rule.Effective;
-                fails[i]=r.Ok&&r.Ms<=2500?0:fails[i]+1;
-                if(r.Verified)track.Add(id,r.Ms,true);
-                else if(old?.Verified!=false||old.Stages?.Hint!=r.Stages?.Hint)
-                    Event(c.Name+"  ·  "+r.Stages?.Hint+Ui.L(" · вне рейтинга"," · excluded"),Card.Amber);
+                if(i==0){
+                    if(r.RateLimited){discordBackoff=DateTime.UtcNow.AddMinutes(3);continue;}
+                    track.RecordDiscord(id,r,true);
+                    if(r.Verified)fails[i]=r.Ok?0:fails[i]+1;
+                    if(!r.Full&&!r.Ok&&DateTime.UtcNow-lastDiscordPage>TimeSpan.FromSeconds(45))nextDiscordPage=default;
+                    if(r.Full&&r.Verified&&!r.Ok)nextRace=default;
+                }else{
+                    fails[i]=r.Ok&&r.Ms<=2500?0:fails[i]+1;
+                    if(r.Verified)track.Add(id,r.Ms,true);
+                }
+                if(!r.Verified&&(old?.Verified!=false||old.Stages?.Hint!=r.Stages?.Hint))
+                    Event(c.Name+"  ·  "+(r.Stages?.Hint??Ui.L("Не подтверждено","Unverified"))+Ui.L(" · вне рейтинга"," · excluded"),Card.Amber);
                 if(c.Rule.Mode!=0)continue;
                 bool emergency=i==0 && (voice.CanSwitch&&!voice.VoiceBad||voice.LaunchStalled&&!r.Ok);
                 if(Choose(i,emergency))changed=true;
@@ -380,11 +389,12 @@ public partial class Shell:Window{
             if(tg==null)return new Report(new(-1,Ui.L("выкл.","off")),new(-1,Ui.L("выкл.","off")),"DC2","DC4");
             return await tg.Measure();
         }
-        bool page=i==0&&DateTime.UtcNow>=nextDiscordPage;
         if(!running||VpnHold||shutting||pending)return null;
-        var result=await Probes.Matched(i,w,cards[i].Rule.Effective,page);
-        if(page&&result.Ok&&result.Verified)nextDiscordPage=DateTime.UtcNow.AddSeconds(prefs.Quiet?300:90);
-        return result;
+        if(i==0){
+            if(DateTime.UtcNow<discordBackoff)return null;
+            if(DateTime.UtcNow>=nextDiscordPage)return await FullDownload(w,cards[0].Rule.Effective,false);
+        }
+        return await Probes.Matched(i,w,cards[i].Rule.Effective,false);
     }
     async Task InspectApp(){
         string log=Path.Combine(folder,"verify.log");

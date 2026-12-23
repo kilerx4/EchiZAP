@@ -2,6 +2,13 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.7.0 · Windows · Discord auto selection
+
+- The local single-file build passed 147 offline checks and 2,892 packet decisions. Tests cover a late truncated body, changed script bytes under the same name, unexpected MIME and API hosts, missing Hello or ACK, cancellation, rate limits, ranking migration, stale backups, latency variation and cooldowns.
+- On one physical IPv4 connection, the new probe passed 25 of 25 checks across profiles 3, 10, 20, 23 and 25 on five endpoint pairs. These isolated checks used reserved sockets and the app's network filter restricted to those sockets. Profiles 16 and 18 failed the download despite a successful gateway ACK. No account data was sent. These results depend on the network.
+- The Russian and English UI fixture detected the active VPN. A light success after a failed download kept the card unhealthy until a full pass. The Discord launcher found both addresses in the network fixture. The running desktop client was left open, so this test does not confirm sign-in, window rendering or voice.
+- The macOS project built and its offline relay test passed on .NET. No new macOS package was produced for this Windows change.
+
 ## 2.6.1 · Windows · Discord startup and VPN pause
 
 - Local single-file build passed 120 offline checks and 2,892 packet decisions. Cases include incomplete HTML, unexpected script URLs, address scope, delayed client startup, VPN reconnects and the resume delay.

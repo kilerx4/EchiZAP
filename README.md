@@ -8,15 +8,25 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.6.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.7.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Same features as the Apple Silicon build |
+
+## Discord auto selection on Windows
+
+Leave Discord on **Auto**. Click **Check** for a full check of the current profile. Open **Rankings and history → Discord · HTTPS** to see results. After updating, the Discord ranking starts over with profile 23. Manual choices, voice profiles and other service rankings are preserved.
+
+EchiZAP downloads the app page and the entire main script from one address, checks the API response and waits for a gateway acknowledgement. Lightweight probes monitor reachability between full checks. They cannot raise a ranking or clear an interrupted download.
+
+Auto compares success rates over the past day before considering latency and variation. A routine switch requires two consecutive full passes and at least 80% success across up to 12 recent confirmed checks. After repeated failures, one recent full pass can qualify a backup. Only new connections use the new profile.
+
+A full check uses several megabytes. On a stable connection, active checks run about every 15 minutes or 45 minutes in quiet mode. Backup checks run separately. Failures trigger earlier checks. The script is never executed or saved to disk. These checks do not sign in or verify call audio.
 
 ## If Discord gets stuck on Starting on Windows
 
 1. Quit Discord from the system tray. EchiZAP never closes it for you.
 2. When using a direct connection, wait for EchiZAP to resume and finish its first check. Leave Discord on **Auto**.
-3. Click **Launch Discord** below the service cards. EchiZAP tests the app page, a JavaScript sample and the gateway. If no address passes, check Events.
+3. Click **Launch Discord** below the service cards. EchiZAP tests the app page, the entire main JavaScript file, the API and the gateway. If no address passes, check Events.
 
 This button supports the standard Discord Desktop installation. Only the new Discord process receives the selected addresses for that launch. The regular shortcut does not use them. Windows DNS, hosts and proxy settings stay unchanged. These tests cannot confirm sign-in or call audio.
 
@@ -76,7 +86,7 @@ To inspect the boundary, run **EchiZAP.exe --check-sites** on Windows. The comma
 
 **Rankings and history** shows the last 24 hours. The engine can test 32 HTTPS profiles per service and track nine Discord UDP profiles during actual calls. Checks use separate sockets. Unconfirmed probes stay out of scoring. Auto weighs recent latency, failures, variability and sample count. Manual HTTPS choices remain fixed.
 
-The displayed time uses the slowest new connection, including TLS and the service response. Discord checks the API and WebSocket gateway. YouTube checks its 204 endpoint, API host and Googlevideo. The card shows the slower of the first two alongside the CDN result. It also indicates a recent Googlevideo handshake without measuring incoming downloads. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples seven Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter and the selected app resolver.
+The displayed time uses the slowest new connection, including TLS and the service response. For a full Discord check, Download includes the page, main script and API. ACK includes the WebSocket handshake and the heartbeat exchange. YouTube checks its 204 endpoint, API host and Googlevideo. The card shows the slower of the first two alongside the CDN result. It also indicates a recent Googlevideo handshake without measuring incoming downloads. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples seven Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter and the selected app resolver.
 
 Switches apply to new connections. Working connections keep their previous route. Network outages, a process restart or a broken stream can still require reconnection.
 

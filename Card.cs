@@ -16,6 +16,8 @@ internal class Card{
     readonly Canvas graph=new(){Width=114,Height=20,ClipToBounds=true};
     readonly Queue<int> history=new();
     public Report? Last;
+    Report? lastDownload;
+    internal bool Incomplete=>index==0&&lastDownload!=null&&(!lastDownload.Ok||!lastDownload.Verified);
     public string Name=>Names[index];
     readonly int index;
     static TextBlock Txt(double size,string color,string text="")=>new(){Text=text,FontSize=size,Foreground=B(color),VerticalAlignment=VerticalAlignment.Center, TextTrimming=TextTrimming.CharacterEllipsis};
@@ -52,6 +54,7 @@ internal class Card{
         sub.ToolTip=new[]{Ui.L("Счётчики WebRTC из журнала Discord, только основной голосовой канал.","WebRTC counters from the Discord log for the main voice channel only."),Ui.L("Отмечается новое соединение с Googlevideo. Входящий трафик проходит напрямую.","Shows new Googlevideo connections. Incoming traffic stays direct."),Ui.L("Проверка маршрута к DC2 и DC4. Это не проверка Telegram Web. Для связи нужен Telegram Desktop с включённым локальным прокси.","DC2 and DC4 reachability. Enable the local proxy in Telegram Desktop.")}[i];
     }
     public void Add(Report r){
+        if(r.Full)lastDownload=r;
         Last=r;history.Enqueue(r.Ms);if(history.Count>18)history.Dequeue();graph.Children.Clear();
         int x=0;
         foreach(int n in history){
@@ -60,8 +63,8 @@ internal class Card{
             Canvas.SetLeft(b,x);Canvas.SetBottom(b,0);graph.Children.Add(b);x+=6;
         }
     }
-    public void Clear(){Last=null;history.Clear();graph.Children.Clear();}
-    public bool Healthy=>Last is {Ok:true,Ms:<=2500};
+    public void Clear(){Last=lastDownload=null;history.Clear();graph.Children.Clear();}
+    public bool Healthy=>!Incomplete&&Last is {Ok:true,Ms:<=2500};
     public void Paint(bool on,Voice v,TelegramBridge? tg=null,string yt="",int voice=0){
         bool enable=Rule.Effective>=0&&on;
         string state=Ui.L("Проверка","Checking"),color=Gray;
@@ -80,10 +83,14 @@ internal class Card{
             else if(Last!=null && Last.Front.Ok!=Last.Data.Ok){state=Ui.L("Частично","Partial");color=Amber;}
         }
         if(index<2&&enable&&Last is {Ok:true,Verified:false}){state=Ui.L("Без подтверждения","Unverified");color=Amber;}
+        if(enable&&Incomplete&&Last is {Ok:true}&&!v.Issue&&!v.Silent){
+            state=lastDownload!.Verified?Ui.L("Сбой загрузки","Load failed"):Ui.L("Без подтверждения","Unverified");
+            color=Amber;
+        }
         if(index==0&&enable&&v.Launching){state=v.LaunchStalled?Ui.L("Долгий запуск","Slow start"):Ui.L("Запуск","Starting");color=Amber;}
         status.Text=state;status.Foreground=dot.Fill=B(color);
-        detail.Text=enable?Last?.Detail??Ui.L("Ожидание ответа","Waiting for response"):Ui.L("Правила не применяются","Rules inactive");
-        detail.ToolTip=Ui.L("Время нового подключения по самому медленному адресу.","New connection time for the slowest endpoint.")+"\n"+detail.Text;
+        detail.Text=enable?(Incomplete&&Last is {Ok:true}?lastDownload:Last)?.Detail??Ui.L("Ожидание ответа","Waiting for response"):Ui.L("Правила не применяются","Rules inactive");
+        detail.ToolTip=(index==0&&enable?Ui.L("Последняя полная проверка · ","Last full check · ")+(lastDownload?.Detail??"—"):Ui.L("Время нового подключения по самому медленному адресу.","New connection time for the slowest endpoint."))+"\n"+detail.Text;
         sub.Text=enable?index switch{0=>v.Status+"   ·   UDP "+(voice+1),1=>yt,_=>tg==null?Ui.L("Прокси не запущен","Proxy stopped"):tg.Sessions>0?Ui.L("Сеансов ","Sessions ")+tg.Sessions+"  ·  "+tg.Dcs+Ui.L("  ·  получено ","  ·  received ")+(tg.InBytes/1048576d).ToString("0.00")+Ui.L(" МБ"," MB"):Ui.L("Ожидание Telegram Desktop","Waiting for Telegram Desktop")}:"";
 
         label.ToolTip=index<2&&enable?Catalog.Names[Rule.Effective]:null;

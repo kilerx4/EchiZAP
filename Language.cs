@@ -78,7 +78,7 @@ public partial class Shell {
             route.Known?Outcome.Direct:Outcome.Unknown);
         vpnStatus=route.Text;
         if(!preview&&tunnelPause.Update(route.Tunnel,route.Known,Environment.TickCount64)){
-            generation++;pending=true;refreshRequested=false;
+            generation++;CancelDownloads();pending=true;refreshRequested=false;
             checkedAt=next=nextRace=nextVideo=default;
             foreach(var c in cards)c.Clear();
             if(VpnHold){

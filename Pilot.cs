@@ -30,7 +30,7 @@ public partial class Shell{
         inspector.Show();inspector.Activate();
     }
     void LoadNetwork(Wire w){
-        Backup();generation++;network=Catalog.Network(w);
+        Backup();generation++;CancelDownloads();network=Catalog.Network(w);
         journalFile=preview?"":Path.Combine(folder,"network-"+network+".json");
         book=Journal.Read(Path.Combine(folder,"network-"+network+".json"));
         Array.Clear(fails);
@@ -93,9 +93,10 @@ public partial class Shell{
         if(r.Mode!=0 || c.Last==null)return false;
         int old=r.Profile;
         var ranking=book.Sets[i];
-        int target=ranking.Select(old,emergency||fails[i]>=3);
+        if(i==0&&voice.Fresh&&!emergency&&fails[i]<3&&ranking.DiscordStats(old,Ranking.Now).Streak<2)return false;
+        int target=i==0?ranking.SelectDiscord(old,emergency||fails[i]>=3,Ranking.Now):ranking.Select(old,emergency||fails[i]>=3);
         if(target==old)return false;
-        bool fallback=emergency||fails[i]>=3||ranking.Stats(old,Ranking.Now).Streak>=3;
+        bool fallback=emergency||fails[i]>=3||(i==0?ranking.DiscordStats(old,Ranking.Now).Streak>0:ranking.Stats(old,Ranking.Now).Streak>=3);
         r.Profile=target;fails[i]=0;
         try{Apply();}catch{r.Profile=ranking.Winner=old;throw;}
         Log.Add(ActionKind.Switch,(Area)(i+1),fallback?Outcome.Backup:Outcome.Faster,target+1,old+1);
@@ -113,11 +114,14 @@ public partial class Shell{
             async Task<(int s,int id,Report report)?> Check(int s){
                 var rule=cards[s].Rule;
                 if(rule.Mode!=0)return null;
+                if(s==0){
+                    if(DateTime.UtcNow<nextDiscordSpare||DateTime.UtcNow<discordBackoff||voice.Fresh&&cards[0].Healthy)return null;
+                    int candidate=book.Sets[0].NextDiscord(rule.Profile,Ranking.Now);
+                    var full=await FullDownload(w,candidate,true);
+                    return full==null?null:(s,candidate,full);
+                }
                 int id=book.Sets[s].Candidate(rule.Profile);
-                // Include the page for a new or stale candidate, or when the client is stuck.
-                bool full=s==0&&(voice.Launching||book.Sets[0].Stats(id,Ranking.Now).Age>=180);
-                var r=await Probes.Matched(s,w,id,full);
-                return (s,id,r);
+                return (s,id,await Probes.Matched(s,w,id,false));
             }
             var tests=new[]{Check(0),Check(1)};
             bool tryTg=tg!=null&&cards[2].Rule.Mode==0&&DateTime.Now>=nextTg;
@@ -130,13 +134,13 @@ public partial class Shell{
                 if(!item.HasValue)continue;
                 var (s,id,r)=item.Value;
                 Log.Probe(s,id+1,r,true);
-                if(r.Detail.Contains("429")){rateLimit=true;continue;}
+                if(r.RateLimited){rateLimit=true;continue;}
                 var b=book.Sets[s];
-                b.Add(id,r.Verified?r.Ms:-2,false);
+                if(s==0)b.RecordDiscord(id,r,false);else b.Add(id,r.Verified?r.Ms:-2,false);
                 if(!busy && !dcLaunching && !pending && cards[s].Rule.Mode==0)Choose(s);
             }
             var counts=book.Sets.Take(2).Select(b=>b.ConfirmedCount).ToArray();
-            bool exploring=Enumerable.Range(0,2).Any(i=>cards[i].Rule.Mode==0 && counts[i]<32 && book.Sets[i].Samples.Select(x=>x.Id).Distinct().Count()<32);
+            bool exploring=cards[1].Rule.Mode==0 && counts[1]<32 && book.Sets[1].Samples.Select(x=>x.Id).Distinct().Count()<32;
             raceText=Ui.L($"Проверено   ·   Discord {counts[0]}/32     YouTube {counts[1]}/32     UDP {book.Sets[2].Table(9).Count(r=>r.Count>0)}/9",$"Verified   ·   Discord {counts[0]}/32     YouTube {counts[1]}/32     UDP {book.Sets[2].Table(9).Count(r=>r.Count>0)}/9");
             nextRace=DateTime.Now.AddSeconds(rateLimit?180:(exploring?8:45)*(prefs.Quiet?3:1));
             Backup();Paint();

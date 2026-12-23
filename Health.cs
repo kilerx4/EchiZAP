@@ -86,19 +86,23 @@ internal sealed record ProbeStages(int Expected,int Resolved,int Tcp,int Confirm
 internal record Sample(int Ms,string Error=""){
     public bool Ok=>Ms>=0;
     public string Label=>Ok?Ms+Ui.L(" мс"," ms"):Error switch{
+        "JS" or "HTML" or "API" or "WS ACK"=>Error+Ui.L(" · сбой"," failed"),
+        "HTML timeout" or "JS timeout" or "API timeout" or "WS timeout"=>Error.Split(' ')[0]+Ui.L(" таймаут"," timeout"),
         "timeout" or "таймаут"=>Ui.L("таймаут","timeout"),"нет связи" or "offline"=>Ui.L("нет связи","offline"),
         "no TCP" or "нет TCP"=>Ui.L("нет TCP","no TCP"),"нет ответа" or "no response"=>Ui.L("нет ответа","no response"),
         "ответ API" or "API response"=>Ui.L("ответ API","API response"),_=>Error
     };
 }
 internal record Report(Sample Front,Sample Data,string First,string Second,bool Verified=true){
+    internal bool Full{get;init;}
+    internal bool RateLimited=>Front.Error is "HTTP 429" or "WS 429"||Data.Error is "HTTP 429" or "WS 429";
     internal ProbeStages? Stages{get;init;}
     public bool Ok=>Front.Ok && Data.Ok;
     public int Ms=>Ok?Math.Max(Front.Ms,Data.Ms):-1;
     public string Detail=>First+"  "+Front.Label+"    ·    "+(Second is "Шлюз" or "Gateway"?Ui.L("Шлюз","Gateway"):Second)+"  "+Data.Label;
 }
 internal static class Probes{
-    internal static async Task<Sample> Check(Wire wire,string url,IPAddress? fixedAddress=null,Action<string>? script=null,CancellationToken cancel=default){
+    internal static async Task<Sample> Check(Wire wire,string url,IPAddress? fixedAddress=null,CancellationToken cancel=default){
         var sw=Stopwatch.StartNew();
         using var cts=CancellationTokenSource.CreateLinkedTokenSource(cancel);cts.CancelAfter(5500);
         try{
@@ -129,21 +133,13 @@ internal static class Probes{
                 int status=(int)res.StatusCode;
                 if(ws && status!=101)return new(-1,"WS "+status);
 #if ECHIZAP_WINDOWS
-                if(url==DiscordStart.Page||url.StartsWith(DiscordStart.Assets,StringComparison.Ordinal)){
+                if(url==DiscordStart.Page){
                     if(status!=200)return new(-1,"HTTP "+status);
                     var stream=await res.Content.ReadAsStreamAsync(cts.Token);
-                    if(url==DiscordStart.Page){
-                        var data=new byte[512*1024];
-                        int n=await stream.ReadAtLeastAsync(data,data.Length,false,cts.Token);
-                        var asset=DiscordStart.Asset(Encoding.UTF8.GetString(data,0,n));
-                        if(n==data.Length||asset==null)return new(-1,Ui.L("неполная страница","incomplete page"));
-                        script?.Invoke(asset);
-                    }else{
-                        var data=new byte[192000];
-                        int n=await stream.ReadAtLeastAsync(data,data.Length,false,cts.Token);
-                        if(n<4096||res.Content.Headers.ContentType?.MediaType?.Contains("javascript",StringComparison.OrdinalIgnoreCase)!=true)
-                            return new(-1,"JS");
-                    }
+                    var data=new byte[512*1024];
+                    int n=await stream.ReadAtLeastAsync(data,data.Length,false,cts.Token);
+                    if(n==data.Length||DiscordStart.Asset(Encoding.UTF8.GetString(data,0,n))==null)
+                        return new(-1,Ui.L("неполная страница","incomplete page"));
                 }
 #endif
                 // GET on the YouTube API root can validly return 405. A verified TLS
