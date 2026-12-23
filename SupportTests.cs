@@ -33,6 +33,7 @@ internal static class SupportTests {
             log.Add(ActionKind.Start);
             check(!dir.EnumerateFiles().Any(),"disabled log");
             log.On(true);Parallel.For(0,200,i=>log.Add(ActionKind.Probe,Area.Discord,a:i));
+            log.Probe(0,2,new(new(-1,"timeout"),new(-1,"timeout"),"API","Gateway",false){Stages=new(2,2,2,0,0)});
             log.Stop();
             var file=dir.EnumerateFiles().Single();
             check(file.Length is >0 and <=4096,"bounded concurrent writes");
@@ -40,6 +41,7 @@ internal static class SupportTests {
             using(var zip=ZipFile.OpenRead(log.Export(dir.FullName))){
                 string Read(string path){using var r=new StreamReader(zip.GetEntry(path)!.Open());return r.ReadToEnd();}
                 var csv=Read("events.csv");
+                check(csv.Contains("ProbeStages,Discord,Unverified,2,2,2,2,0,0,")&&Read("summary.txt").Contains("TCP=2 engine=0 TLS=0"),"distinguish DNS, TCP, engine confirmation and TLS in exported diagnostics");
                 check(zip.Entries.Count==2&&csv.Contains("Probe,Discord")&&!csv.Contains("secret")&&!Read("summary.txt").Contains("untrusted"),"ZIP only exports typed events");
             }
             now+=25*3600000;

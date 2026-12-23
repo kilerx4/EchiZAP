@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.4.1 · Windows
+
+[Описание и загрузка / Release notes and download](releases/v2.4.1.md) · [Проверки / Tests](TESTS.md)
+
+Исправлена проверка Discord и YouTube при запуске копий с номером в имени. Счётчик учитывает только подтверждённые профили. Логи показывают, на каком этапе остановилось подключение.
+
+Discord and YouTube probes now recognize numbered downloads. The counter shows only profiles confirmed by the engine. Support logs include connection stages.
+
 ## 2.4.0 · Windows
 
 [Скачать и прочитать изменения / Download and release notes](releases/v2.4.0.md) · [Проверки / Tests](TESTS.md)

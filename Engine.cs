@@ -63,12 +63,31 @@ internal sealed class Engine : IDisposable
         string tmp=path+".new";File.WriteAllText(tmp,data);
         for(int i=0;;i++)try{File.Move(tmp,path,true);return;}catch(IOException)when(i<10){Thread.Sleep(6);}
     }
-    public static string Build(int[] active,int adapter,string video="false"){
+    // Never let an arbitrary filename add a second process, a wildcard, an
+    // @file or a command-line option to the privileged engine.
+    internal static string? ProbeName(string? name){
+        if(name==null||name.Length>64||!System.Text.RegularExpressions.Regex.IsMatch(name,
+            @"\Aechizap(?:[-_ ]v?[0-9]+(?:\.[0-9]+){0,3})?(?: ?\([0-9]{1,6}\))*\.exe\z",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+            return null;
+        return name;
+    }
+    internal static string? CurrentName=>ProbeName(Path.GetFileName(Environment.ProcessPath));
+    internal static int NameKind=>CurrentName is not {} name?0:name.Equals("EchiZAP.exe",StringComparison.OrdinalIgnoreCase)?1:2;
+    internal static string QuotedName(string? name){
+        if(ProbeName(name)==null)throw new IOException(Ui.L(
+            "Закройте EchiZAP через трей, переименуйте файл в EchiZAP.exe и запустите снова.",
+            "Exit EchiZAP from the tray, rename the file to EchiZAP.exe and reopen it."));
+        return name!.Contains(' ')?'"'+name+'"':name;
+    }
+    public static string Build(int[] active,int adapter,string video="false")=>BuildFor(active,adapter,video,CurrentName);
+    internal static string BuildFor(int[] active,int adapter,string video,string? name){
         if(adapter<=0||active.All(n=>n<0))return "";
         var parts=new List<string>();
-        const string global="--lua-init=@zapret-lib.lua --lua-init=@zapret-antidpi.lua --lua-init=@pulse.lua "+
+        var probe=active[0]>=0||active[1]>=0?QuotedName(name):"EchiZAP.exe";
+        string global="--lua-init=@zapret-lib.lua --lua-init=@zapret-antidpi.lua --lua-init=@pulse.lua "+
          "--blob=voice:@ACTIVE_DISCORD_UDP.bin --blob=q2:@quic_initial_www_google_com_2.bin --blob=q3:@quic_initial_www_google_com_3.bin --blob=stunsample:@stun.bin --blob=stun2:@stun2.bin --blob=hello:@tls_clienthello_www_google_com.bin "+
-         "--applist=dc:Discord.exe --applist=probe:EchiZAP.exe --applist=tg:Telegram.exe "+
+         "--applist=dc:Discord.exe --applist=probe:"+probe+" --applist=tg:Telegram.exe "+
          "--applist=web:browser.exe,chrome.exe,msedge.exe,firefox.exe,brave.exe,opera.exe,opera_gx.exe,vivaldi.exe,waterfox.exe,librewolf.exe";
         void Web(string app,string hosts,int key,string ports="443"){
             parts.Add($"--filter-applist={app} --filter-tcp={ports} {hosts} --payload=tls_client_hello --lua-desync=pl_select:key={key}");

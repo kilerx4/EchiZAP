@@ -342,7 +342,8 @@ public partial class Shell:Window{
                 int id=c.Rule.Effective;
                 fails[i]=r.Ok&&r.Ms<=2500?0:fails[i]+1;
                 if(r.Verified)track.Add(id,r.Ms,true);
-                else if(old?.Verified!=false)Event(c.Name+Ui.L("  ·  неподтверждённый замер вне рейтинга","  ·  unverified result excluded from rankings"),Card.Amber);
+                else if(old?.Verified!=false||old.Stages?.Hint!=r.Stages?.Hint)
+                    Event(c.Name+"  ·  "+r.Stages?.Hint+Ui.L(" · вне рейтинга"," · excluded"),Card.Amber);
                 if(c.Rule.Mode!=0)continue;
                 bool emergency=i==0 && voice.CanSwitch&&!voice.VoiceBad;
                 if(Choose(i,emergency))changed=true;

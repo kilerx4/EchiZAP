@@ -14,7 +14,7 @@ namespace EchiZAP;
 // Closed schema. No URLs, adapter names, IPs, user identifiers, free text or exception messages.
 internal enum Area { App, Discord, YouTube, Telegram, Voice, Engine }
 internal enum ActionKind { Start, Exit, Pause, Resume, Network, Mode, Probe, Candidate, Switch, VoiceStats,
-    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool, Update }
+    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool, Update, ProbeStages, CandidateStages }
 internal enum Outcome { Ok, Failed, Slow, Unverified, Timeout, Dns, Tls, Tcp, Http, WebSocket, NoReply, NoNetwork,
     Auto, Manual, Off, Backup, Faster, Waiting, Connected, Receiving, Stalled, Split, Direct, Tunnel, Unknown,
     Access, Storage, Busy, Cancelled, Partial }
@@ -62,6 +62,9 @@ internal sealed class SupportLog {
         Add(candidate?ActionKind.Candidate:ActionKind.Probe,(Area)(id+1),
             !r.Ok?Outcome.Failed:!r.Verified?Outcome.Unverified:r.Ms>2500?Outcome.Slow:Outcome.Ok,
             profile,r.Front.Ms,r.Data.Ms,r.Verified?1:0,first:Code(r.Front),second:Code(r.Data));
+        if(r.Stages is {} s&&(!r.Verified||!r.Ok))
+            Add(candidate?ActionKind.CandidateStages:ActionKind.ProbeStages,(Area)(id+1),
+                r.Verified?Outcome.Failed:Outcome.Unverified,profile,s.Expected,s.Resolved,s.Tcp,s.Confirmed,s.Tls);
     }
     internal void Add(ActionKind kind,Area area=Area.App,Outcome state=Outcome.Ok,int profile=0,
         int a=0,int b=0,int c=0,int d=0,int e=0,Outcome first=Outcome.Ok,Outcome second=Outcome.Ok){
@@ -164,6 +167,11 @@ internal sealed class SupportLog {
                     string p95=ms.Length==0?"n/a":ms[(int)Math.Ceiling(.95*ms.Length)-1].ToString();
                     info.WriteLine($"{g.Key}  checks={g.Count()}  failures={g.Count(x=>x.Status==Outcome.Failed)}  unverified={g.Count(x=>x.C==0)}  p95={p95} ms");
                 }
+                var latestStart=items.LastOrDefault(x=>x.Event==ActionKind.Start).Utc;
+                foreach(var group in items.Where(x=>x.Utc>=latestStart&&x.Event==ActionKind.ProbeStages).GroupBy(x=>x.Service)){
+                    var s=group.Last();
+                    info.WriteLine($"{s.Service} latest failed or unverified check: expected={s.A} resolved={s.B} TCP={s.C} engine={s.D} TLS={s.E}");
+                }
                 info.WriteLine($"Profile changes {items.Count(x=>x.Event==ActionKind.Switch)}");
                 info.WriteLine("\nLatest issues and switches");
                 foreach(var row in items.Where(x=>x.Event is ActionKind.Switch or ActionKind.Fault or ActionKind.Crash||
@@ -178,7 +186,8 @@ internal sealed class SupportLog {
                 info.WriteLine("Connection / Route: A = DC, B = elapsed ms. Telegram profile 1 = WS, 2 = main WS, 3 = WS DNS, 4 = TCP, 5 = public MTProxy.");
                 info.WriteLine("Pool: discovered, tested in batch, available, retired. No proxy credentials.");
                 info.WriteLine("Timing: A = DC, B = TCP, C = TLS, D = WS, E = reply. Failure B = total elapsed.");
-                info.WriteLine("Settings: A = low traffic, B = notifications, C = tray on startup. Mode: 0 = off or auto, see Status.");
+                info.WriteLine("Settings: A = low traffic, B = notifications, C = tray on startup. Since Windows 2.4.1 D = executable (1 standard, 2 copy, 0 unsupported), E = secure DNS. Mode: 0 = off or auto, see Status.");
+                info.WriteLine("ProbeStages / CandidateStages on failure or missing confirmation: A = expected endpoints, B = DNS successes, C = connected TCP ports, D = confirmed ports, E = TLS handshakes.");
             }
             using(var csv=new StreamWriter(zip.CreateEntry("events.csv").Open(),new UTF8Encoding(true))){
                 csv.WriteLine("UTC,Event,Service,Status,Profile,A,B,C,D,E,First,Second");

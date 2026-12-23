@@ -7,7 +7,7 @@ namespace EchiZAP;
 public partial class Shell{
     static SupportLog Log=>SupportLog.Current;
     bool saving;
-    void LogSettings()=>Log.Add(ActionKind.Settings,a:prefs.Quiet?1:0,b:prefs.Notify?1:0,c:prefs.Tray?1:0);
+    void LogSettings()=>Log.Add(ActionKind.Settings,a:prefs.Quiet?1:0,b:prefs.Notify?1:0,c:prefs.Tray?1:0,d:Engine.NameKind,e:prefs.ProtectedDns?1:0);
     async void ExportLogs(object sender,RoutedEventArgs args){
         if(saving||preview)return;
         saving=true;SaveLogs.IsEnabled=false;

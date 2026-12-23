@@ -32,6 +32,7 @@ internal record Wire(string Name,int Index,IPAddress Address)
     public int ProxyPort{get;init;}
 #endif
     public int Candidate {get;init;}=-1;
+    internal ProbeProgress? Progress{get;init;}
     public System.Collections.Concurrent.ConcurrentBag<int> Ports {get;init;}=new();
     public async Task<Socket> Dial(string host,int port,CancellationToken cancel){
 #if ECHIZAP_WINDOWS
@@ -42,6 +43,7 @@ internal record Wire(string Name,int Index,IPAddress Address)
         if(!IPAddress.TryParse(host,out _)&&!ips.All(PublicNode.Public))throw new IOException("Non-public address");
         ips=ips.Distinct().Take(2).ToArray();
         if(ips.Length==0)throw new IOException(Ui.L("Нет IPv4","No IPv4"));
+        if(Progress!=null)Interlocked.Increment(ref Progress.Resolved);
         // Race only TCP establishment on multi-address service probes. The client
         // sends exactly one TLS handshake and one request, on the winning socket.
         async Task<Socket> Connect(int addrIndex,CancellationToken token){
@@ -72,6 +74,15 @@ internal record Wire(string Name,int Index,IPAddress Address)
         return socket;
     }
 }
+internal sealed class ProbeProgress {
+    internal int Resolved,Tls=0;
+}
+internal sealed record ProbeStages(int Expected,int Resolved,int Tcp,int Confirmed,int Tls){
+    internal string Hint=>Resolved==0?Ui.L("Нет адресов DNS","DNS lookup failed"):
+        Tcp==0?Ui.L("Нет TCP-соединения","TCP connection failed"):
+        Confirmed==0?Ui.L("TCP есть, модуль не видит проверки","TCP connected, engine missed probes"):
+        Ui.L("Модуль подтвердил часть проверок","Partial engine confirmation");
+}
 internal record Sample(int Ms,string Error=""){
     public bool Ok=>Ms>=0;
     public string Label=>Ok?Ms+Ui.L(" мс"," ms"):Error switch{
@@ -81,6 +92,7 @@ internal record Sample(int Ms,string Error=""){
     };
 }
 internal record Report(Sample Front,Sample Data,string First,string Second,bool Verified=true){
+    internal ProbeStages? Stages{get;init;}
     public bool Ok=>Front.Ok && Data.Ok;
     public int Ms=>Ok?Math.Max(Front.Ms,Data.Ms):-1;
     public string Detail=>First+"  "+Front.Label+"    ·    "+(Second is "Шлюз" or "Gateway"?Ui.L("Шлюз","Gateway"):Second)+"  "+Data.Label;
@@ -97,6 +109,10 @@ internal static class Probes{
                 using var handler=new SocketsHttpHandler{UseProxy=true,Proxy=new WebProxy("http://127.0.0.1:"+wire.ProxyPort),UseCookies=false,AllowAutoRedirect=false};
 #else
                 using var handler=new SocketsHttpHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false,
+                    PlaintextStreamFilter=(ctx,ct)=>{
+                        if(wire.Progress!=null)Interlocked.Increment(ref wire.Progress.Tls);
+                        return ValueTask.FromResult(ctx.PlaintextStream);
+                    },
                     ConnectCallback=async (ctx,ct)=>new NetworkStream(await wire.Dial(ctx.DnsEndPoint.Host,ctx.DnsEndPoint.Port,ct),true)};
 #endif
                 using var client=new HttpClient(handler);
@@ -133,10 +149,14 @@ internal static class Probes{
 #if !MAC_APP
     public static async Task<Report> Matched(int svc,Wire wire,int id){
         long before=Environment.TickCount64;
-        var w=wire with{Candidate=id,Ports=new()};
+        var w=wire with{Candidate=id,Ports=new(),Progress=new()};
         var report=await Measure(svc,w);
         await Task.Delay(65);
-        return report with{Verified=w.Ports.Distinct().Count(p=>Engine.Seen(p,before))>=(svc==1?3:2)};
+        var ports=w.Ports.Distinct().ToArray();
+        int expected=svc==1?3:2;
+        int confirmed=ports.Count(p=>Engine.Seen(p,before));
+        return report with{Verified=confirmed>=expected,
+            Stages=new(expected,w.Progress.Resolved,ports.Length,confirmed,w.Progress.Tls)};
     }
 #endif
     public static async Task<Report> Measure(int svc,Wire wire){

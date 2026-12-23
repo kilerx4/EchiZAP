@@ -71,6 +71,7 @@ internal class Ranking {
         return new(id,n,success,n==0?-1:recent[0].Ms,med,score,n==0?long.MaxValue:now-recent[0].Time,bad);
     }
     public IEnumerable<Result> Table(int count)=>Enumerable.Range(0,count).Select(i=>Stats(i,Now)).OrderBy(x=>x.Score);
+    public int ConfirmedCount=>Samples.Where(x=>x.Ms!=-2&&x.Time>=Now-86400).Select(x=>x.Id).Distinct().Count();
     public int Candidate(int current){
         var list=Table(32).Where(x=>x.Id!=current).ToArray();
         int[] priority={15,14,0,1,11,10,17,18,28,21,24,29};

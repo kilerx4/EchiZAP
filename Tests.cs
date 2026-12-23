@@ -137,7 +137,8 @@ static class Tests{
 
     static async Task KeepAlive(Engine e,Wire wire,Action<string> print){
         int[] current={0,3,0};
-        var a=Engine.Build(current,wire.Index,await VideoEndpoints.Resolve(false)).Replace("--applist=probe:EchiZAP.exe","--applist=probe:NoPulseTest.exe").Replace("--applist=web:","--applist=web:EchiZAP.exe,").Replace("--lua-init=@pulse.lua","--lua-init=pl_selftest=true --lua-init=@pulse.lua");
+        var name=Engine.QuotedName(Engine.CurrentName);
+        var a=Engine.Build(current,wire.Index,await VideoEndpoints.Resolve(false)).Replace("--applist=probe:"+name,"--applist=probe:NoPulseTest.exe").Replace("--applist=web:","--applist=web:"+name+",").Replace("--lua-init=@pulse.lua","--lua-init=pl_selftest=true --lua-init=@pulse.lua");
         Engine.SetRules(current);
         await e.Switch(a);
         int pid=e.Pid;

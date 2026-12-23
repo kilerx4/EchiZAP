@@ -8,7 +8,7 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.4.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.4.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.3.0) | Same features as the Apple Silicon build |
 
@@ -24,7 +24,7 @@ The downloader trusts GitHub over HTTPS and the maintainers of this repository. 
 
 ## Windows
 
-1. Download the single executable from [Releases](https://github.com/kilerx4/EchiZAP/releases). Keep the filename **EchiZAP.exe** because the rules match the test process by name. Check the SHA-256 digest in the release notes. The executable is unsigned.
+1. Download the single executable from [Releases](https://github.com/kilerx4/EchiZAP/releases). The recommended name is **EchiZAP.exe**. Windows 2.4.1 also recognizes numbered browser downloads such as **EchiZAP (1).exe**. If an older build shows 0 checks passed, exit it from the tray, rename the file to EchiZAP.exe in a separate folder and reopen it. Check the SHA-256 digest in the release notes. The executable is unsigned.
 2. Close other winws2 instances first. Run EchiZAP as administrator for the WinDivert driver. The .NET runtime and engine are included. No system proxy changes are needed.
 3. Select **EN** at the top and leave each service on **Auto**. Wait for the first checks. Reopen an existing page or rejoin a voice channel if needed. Changing language keeps the current routes.
 4. Follow [Telegram setup](#telegram-desktop). The tray icon keeps the relay running when you close the window. Double-click to reopen or choose **Stop and exit** to quit.

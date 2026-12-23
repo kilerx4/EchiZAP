@@ -29,6 +29,14 @@ internal static class Offline {
             SupportTests.Run(Check);
             await UpdateTests.Run(Check);
             await DnsTests.Run(Check);
+            var duplicate=Engine.BuildFor(new[]{0,0,-1},7,CaptureScope.Samples,"EchiZAP (1).exe");
+            Check(duplicate.Contains("--applist=probe:\"EchiZAP (1).exe\" ")&&!duplicate.Contains("probe:EchiZAP.exe"),"duplicate download uses actual name only");
+            Check(new[]{"chrome.exe","EchiZAP*,.exe","EchiZAP,chrome.exe","@app.exe","EchiZAP --debug.exe","EchiZAP.exe\n","echizap\".exe"}.All(x=>Engine.ProbeName(x)==null),"no wildcard, arbitrary process or argument injection");
+            var verified=new Ranking();
+            for(int i=0;i<32;i++)verified.Add(i,-2,false);
+            Check(verified.ConfirmedCount==0&&verified.Select(0,true)==0,"32 unverified attempts give zero confirmed profiles");
+            verified.Add(1,90,false);verified.Add(1,100,false);verified.Add(2,-1,false);
+            Check(verified.ConfirmedCount==2,"count distinct engine-confirmed profiles including confirmed failures");
             Check(CaptureScope.Filter(new[]{-1,-1,-1},7)=="false","empty scope when services are off");
             Check(Engine.Build(new[]{0,0,0},0)==""&&CaptureScope.Filter(new[]{0,0,0},-1)=="false","no physical adapter means no traffic");
             var outsiders=new[]{"127.0.0.1","0.0.0.0","192.168.3.1","::1","::ffff:142.251.155.17","2a00:1450::1%12","8.8.8.8","176.114.124.24"};

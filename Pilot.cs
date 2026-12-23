@@ -133,9 +133,9 @@ public partial class Shell{
                 b.Add(id,r.Verified?r.Ms:-2,false);
                 if(!busy && !pending && cards[s].Rule.Mode==0)Choose(s);
             }
-            int[] counts=book.Sets.Take(2).Select(b=>b.Samples.Select(x=>x.Id).Distinct().Count()).ToArray();
-            bool exploring=Enumerable.Range(0,2).Any(i=>cards[i].Rule.Mode==0 && counts[i]<32);
-            raceText=Ui.L($"Замеры   ·   Discord {counts[0]}/32     YouTube {counts[1]}/32     UDP {book.Sets[2].Table(9).Count(r=>r.Count>0)}/9",$"Tested   ·   Discord {counts[0]}/32     YouTube {counts[1]}/32     UDP {book.Sets[2].Table(9).Count(r=>r.Count>0)}/9");
+            var counts=book.Sets.Take(2).Select(b=>b.ConfirmedCount).ToArray();
+            bool exploring=Enumerable.Range(0,2).Any(i=>cards[i].Rule.Mode==0 && counts[i]<32 && book.Sets[i].Samples.Select(x=>x.Id).Distinct().Count()<32);
+            raceText=Ui.L($"Проверено   ·   Discord {counts[0]}/32     YouTube {counts[1]}/32     UDP {book.Sets[2].Table(9).Count(r=>r.Count>0)}/9",$"Verified   ·   Discord {counts[0]}/32     YouTube {counts[1]}/32     UDP {book.Sets[2].Table(9).Count(r=>r.Count>0)}/9");
             nextRace=DateTime.Now.AddSeconds(rateLimit?180:(exploring?8:45)*(prefs.Quiet?3:1));
             Backup();Paint();
         }catch(Exception e){

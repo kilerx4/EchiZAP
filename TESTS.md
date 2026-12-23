@@ -2,6 +2,13 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.4.1 · Windows · Numbered downloads
+
+- The offline suite checks exact process selection for a numbered download, rejects extra process names and option injection, verifies the profile count with 32 unconfirmed attempts and checks the exported stage counters.
+- **--check-scope** also asks the bundled engine to validate rules for EchiZAP.exe, EchiZAP (1).exe, EchiZAP (2).exe and a versioned copy.
+- In an isolated local test a process called **EchiZAP (1).exe** connected to an IPv4 loopback listener. A read-only native rule restricted to that socket did not acknowledge the TLS ClientHello with the old process name. The matching numbered rule acknowledged it. Both connections delivered the ClientHello to the listener.
+- This verifies process matching locally. It cannot establish network reachability on another PC. No additional application or destination is added to the service rules.
+
 ## 2.4.0 · Windows · App-only DNS over HTTPS
 
 The offline suite includes 19 DNS checks for compressed names, CNAMEs, TTL, A and AAAA, malformed or unrelated records, private addresses, ranking, coalescing, caching, cancellation, cooldown, failover and failure with every provider offline.

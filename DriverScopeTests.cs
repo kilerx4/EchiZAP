@@ -107,6 +107,10 @@ internal static class DriverScopeTests {
         var lib=NativeLibrary.Load(Path.Combine(Engine.Root,"WinDivert.dll"));
         try{
             var eval=Marshal.GetDelegateForFunctionPointer<Evaluate>(NativeLibrary.GetExport(lib,"WinDivertHelperEvalFilter"));
+            foreach(string name in new[]{"EchiZAP.exe","EchiZAP (1).exe","EchiZAP (2).exe","EchiZAP-2.4.1 (10).exe"}){
+                await Engine.Validate(Engine.BuildFor(new[]{0,0,-1},7,CaptureScope.Samples,name));
+                check(true,"native process rule "+name);
+            }
             int samples=0,expanded=0,split=0,otherAdapter=0;
             for(int mask=1;mask<=7;mask++){
                 bool dc=(mask&1)!=0,yt=(mask&2)!=0,tg=(mask&4)!=0;
