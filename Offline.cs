@@ -71,6 +71,34 @@ internal static class Offline {
             Check(VpnRoutes.Describe(1,4,0,"Happ").StartsWith("VPN split"),"split routes");
             Check(VpnRoutes.Describe(0,1,1,"")=="VPN unknown","unknown route");
             Print("Windows: "+VpnRoutes.Read());
+            var pause=new TunnelPause();
+            Check(!pause.Update(false,true,1)&&!pause.Held&&pause.Update(true,true,10)&&pause.Held,"VPN starts automatic pause");
+            Check(!pause.Update(false,true,100)&&!pause.Update(true,true,6000)&&pause.Held,"VPN quick reconnect stays paused");
+            Check(!pause.Update(false,true,6500)&&!pause.Update(false,false,15000)&&pause.Held,"VPN unknown route does not resume");
+            Check(!pause.Update(false,true,16000)&&!pause.Update(false,true,23999)&&pause.Update(false,true,24000)&&!pause.Held,"VPN waits eight stable seconds");
+            string html="<html><script src=\"/assets/web.123abc.js\"></script></html>";
+            Check(DiscordStart.Asset(html)==DiscordStart.Assets+"web.123abc.js"&&DiscordStart.Asset(html[..^7])==null,"Discord complete page required after HTTP 200");
+            Check(DiscordStart.Asset(html.Replace("/assets/","https://wrong.example/assets/"))==null&&
+                DiscordStart.Asset(html.Replace("123abc","../other"))==null,"Discord startup same-origin script only");
+            var rule=DiscordStart.Arguments(IPAddress.Parse("162.159.135.232"),IPAddress.Parse("162.159.136.234"));
+            Check(rule=="--disable-quic --host-resolver-rules=\"MAP discord.com 162.159.135.232, MAP gateway.discord.gg 162.159.136.234\"","Discord launch maps two names only");
+            Check(!new[]{"127.0.0.1","192.168.3.1","162.159.140.1","::1","1.1.1.1"}.Select(IPAddress.Parse).Any(CaptureScope.IsDiscord),"Discord excludes unrelated and private addresses");
+            var startupVoice=new Voice();
+            var stamp=DateTime.Now;
+            startupVoice.ConsumeMain("splashScreenPreload: onStateUpdate: {\"status\":\"launching\"}",stamp);
+            startupVoice.Inspect(stamp.AddSeconds(20));
+            Check(startupVoice.LaunchStalled&&!startupVoice.VoiceBad,"Discord stuck startup distinct from audio failure");
+            startupVoice.ConsumeMain("[GatewaySocket] [READY]",stamp.AddSeconds(24));
+            startupVoice.Inspect(stamp.AddSeconds(24));
+            Check(!startupVoice.Launching,"Discord ready clears startup warning");
+            var legacyFile=Path.GetTempFileName();
+            try{
+                var oldBook=new Journal();oldBook.Sets[0].Winner=17;oldBook.Sets[0].Add(17,300,true);
+                oldBook.Sets[1].Winner=12;oldBook.YouTubeProbeVersion=1;oldBook.VoiceIndex=4;
+                File.WriteAllText(legacyFile,System.Text.Json.JsonSerializer.Serialize(oldBook));
+                var freshBook=Journal.Read(legacyFile);
+                Check(freshBook.Sets[0].Winner==22&&freshBook.Sets[0].Samples.Count==0&&freshBook.Sets[1].Winner==12&&freshBook.VoiceIndex==4,"Discord short-only rankings retired independently");
+            }finally{File.Delete(legacyFile);}
             var late=new Sample(0);
             using(var fast=await Connector.First(new[]{0,1},10,async (id,ct)=>{
                 if(id==0){await Task.Delay(150);return late;}return new Sample(id);

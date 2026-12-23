@@ -98,9 +98,9 @@ internal record Report(Sample Front,Sample Data,string First,string Second,bool 
     public string Detail=>First+"  "+Front.Label+"    ·    "+(Second is "Шлюз" or "Gateway"?Ui.L("Шлюз","Gateway"):Second)+"  "+Data.Label;
 }
 internal static class Probes{
-    static async Task<Sample> Check(Wire wire,string url){
+    internal static async Task<Sample> Check(Wire wire,string url,IPAddress? fixedAddress=null,Action<string>? script=null,CancellationToken cancel=default){
         var sw=Stopwatch.StartNew();
-        using var cts=new CancellationTokenSource(5500);
+        using var cts=CancellationTokenSource.CreateLinkedTokenSource(cancel);cts.CancelAfter(5500);
         try{
             if(url.StartsWith("tcp:")){
                 using var s=await wire.Dial(url[4..],443,cts.Token);
@@ -113,7 +113,7 @@ internal static class Probes{
                         if(wire.Progress!=null)Interlocked.Increment(ref wire.Progress.Tls);
                         return ValueTask.FromResult(ctx.PlaintextStream);
                     },
-                    ConnectCallback=async (ctx,ct)=>new NetworkStream(await wire.Dial(ctx.DnsEndPoint.Host,ctx.DnsEndPoint.Port,ct),true)};
+                    ConnectCallback=async (ctx,ct)=>new NetworkStream(await wire.Dial(fixedAddress?.ToString()??ctx.DnsEndPoint.Host,ctx.DnsEndPoint.Port,ct),true)};
 #endif
                 using var client=new HttpClient(handler);
                 using var req=new HttpRequestMessage(HttpMethod.Get,url);
@@ -128,6 +128,24 @@ internal static class Probes{
                 using var res=await client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,cts.Token);
                 int status=(int)res.StatusCode;
                 if(ws && status!=101)return new(-1,"WS "+status);
+#if ECHIZAP_WINDOWS
+                if(url==DiscordStart.Page||url.StartsWith(DiscordStart.Assets,StringComparison.Ordinal)){
+                    if(status!=200)return new(-1,"HTTP "+status);
+                    var stream=await res.Content.ReadAsStreamAsync(cts.Token);
+                    if(url==DiscordStart.Page){
+                        var data=new byte[512*1024];
+                        int n=await stream.ReadAtLeastAsync(data,data.Length,false,cts.Token);
+                        var asset=DiscordStart.Asset(Encoding.UTF8.GetString(data,0,n));
+                        if(n==data.Length||asset==null)return new(-1,Ui.L("неполная страница","incomplete page"));
+                        script?.Invoke(asset);
+                    }else{
+                        var data=new byte[192000];
+                        int n=await stream.ReadAtLeastAsync(data,data.Length,false,cts.Token);
+                        if(n<4096||res.Content.Headers.ContentType?.MediaType?.Contains("javascript",StringComparison.OrdinalIgnoreCase)!=true)
+                            return new(-1,"JS");
+                    }
+                }
+#endif
                 // GET on the YouTube API root can validly return 405. A verified TLS
                 // reply is enough here. Do not send API keys or personal requests.
                 if(status>=400 && !(url=="https://redirector.googlevideo.com/"&&status is 404 or 403)
@@ -142,18 +160,26 @@ internal static class Probes{
             }
             return new((int)sw.ElapsedMilliseconds);
         }catch(OperationCanceledException){return new(-1,Ui.L("таймаут","timeout"));}
+        catch(IOException){return new(-1,Ui.L("обрыв загрузки","interrupted download"));}
         catch(HttpRequestException e){return new(-1,e.HttpRequestError switch{HttpRequestError.NameResolutionError=>"DNS",HttpRequestError.SecureConnectionError=>"TLS",_=>Ui.L("нет связи","offline")});}
         catch(SocketException){return new(-1,Ui.L("нет TCP","no TCP"));}
         catch(Exception){return new(-1,Ui.L("нет ответа","no response"));}
     }
 #if !MAC_APP
-    public static async Task<Report> Matched(int svc,Wire wire,int id){
+    public static async Task<Report> Matched(int svc,Wire wire,int id,bool page=true){
         long before=Environment.TickCount64;
         var w=wire with{Candidate=id,Ports=new(),Progress=new()};
-        var report=await Measure(svc,w);
+        var main=Measure(svc,w);
+        var html=svc==0&&page?DiscordStart.CheckPage(w):null;
+        var report=await main;
+        if(html!=null){
+            var result=await html;
+            if(report.Front.Ok&&(!result.Ok||result.Ms>=report.Front.Ms))
+                report=report with{Front=result,First=Ui.L("Окно","App")};
+        }
         await Task.Delay(65);
         var ports=w.Ports.Distinct().ToArray();
-        int expected=svc==1?3:2;
+        int expected=svc==1||html!=null?3:2;
         int confirmed=ports.Count(p=>Engine.Seen(p,before));
         return report with{Verified=confirmed>=expected,
             Stages=new(expected,w.Progress.Resolved,ports.Length,confirmed,w.Progress.Tls)};
@@ -203,6 +229,9 @@ internal sealed class Voice{
     DateTime connected,stats,lastRx,lastAudio,trying,gateFail,switched,highSince,now;
     int tx,failed,sendAtRx,wsErrors; DateTime sendFailure;
     public bool Live,Stall,Issue,VoiceBad,CanSwitch,Silent;
+    DateTime launching;
+    public bool Launching=>launching!=default&&now>=launching&&(now-launching).TotalMinutes<8;
+    public bool LaunchStalled=>Launching&&(now-launching).TotalSeconds>18;
     public string Status=Ui.L("Вне звонка","No active call");
     public int Rtt;
     public DateTime Connected=>connected;
@@ -217,7 +246,9 @@ internal sealed class Voice{
     public void Switched(){switched=now;gateFail=default;wsErrors=0;highSince=default;}
     static DateTime Time(string line)=>line.Length>24 && DateTime.TryParseExact(line.Substring(1,23),"yyyy-MM-dd HH:mm:ss.fff",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var t)?t:default;
     public void ConsumeMain(string line,DateTime t){
+        if(line.Contains("splashScreenPreload: onStateUpdate")&&line.Contains("\"launching\""))launching=t;
         if(line.Contains("[GatewaySocket]")){
+           if(line.Contains("[READY]")||line.Contains("[RESUMED]"))launching=default;
            if(line.Contains("[CONNECTED]")||line.Contains("[RESUMED]")||line.Contains("[READY]")){gateFail=default;wsErrors=0;}
            else if(line.Contains("[WS CLOSED]")||line.Contains("[CONNECT]")){
                if(gateFail==default)gateFail=t; wsErrors++;
@@ -278,13 +309,14 @@ internal sealed class Voice{
         Status=waiting?Ui.L("Голос · долгое подключение","Voice · connection delayed"):!Live?(trying!=default?Ui.L("Голос · подключение","Voice · connecting"):Ui.L("Вне звонка","No active call")):
             !fresh?Ui.L("Голос · нет свежих данных","Voice · no recent data"):Silent?Ui.L("Голос · нет входящих пакетов","Voice · no incoming packets"):
             (now-lastAudio).TotalSeconds<17?Ui.L("Голос · идут аудиокадры","Voice · receiving audio frames"):Ui.L("Голос · ждём речь","Voice · waiting for speech");
+        if(Launching&&!Live)Status=LaunchStalled?Ui.L("Окно Discord не загрузилось","Discord window delayed"):Ui.L("Ожидание запуска Discord","Waiting for Discord");
         if(Stall)Status=Ui.L("Голос · сбой передачи","Voice · transport error");
         if(Live&&fresh&&Rtt>0)Status+="  /  "+Rtt+Ui.L(" мс"," ms");
     }
     public void Read(){
         var at=DateTime.Now;
         if(!Process.GetProcessesByName("Discord").AnyAndDispose()){
-            Live=Issue=VoiceBad=CanSwitch=Stall=Silent=false;Status=Ui.L("Discord закрыт","Discord is closed");trying=gateFail=stats=default;wsErrors=0;return;
+            Live=Issue=VoiceBad=CanSwitch=Stall=Silent=false;Status=Ui.L("Discord закрыт","Discord is closed");launching=trying=gateFail=stats=default;wsErrors=0;return;
         }
         try{
             foreach(var l in main.Lines()){var t=Time(l);if((at-t).TotalMinutes<8)ConsumeMain(l,t);}

@@ -88,8 +88,10 @@
   </Grid>
   <StackPanel x:Name="Cards"/>
   <Grid Margin="0,1,0,10">
-   <TextBlock Name="Race" Text="Готовим рейтинг" FontSize="13" Foreground="#D2B8FC"/>
-   <Button HorizontalAlignment="Right" FontSize="13" x:Name="OpenRank" Content="Рейтинг и история  →" Click="Details" Padding="14,7"/>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <Button x:Name="DcLaunch" Grid.Column="1" Margin="4,0,8,0" Padding="12,7" FontSize="13" Background="#464378" Content="Запустить Discord" Click="LaunchDiscord"/>
+   <TextBlock TextTrimming="CharacterEllipsis" Name="Race" Text="Готовим рейтинг" FontSize="13" Foreground="#D2B8FC"/>
+   <Button Grid.Column="2" HorizontalAlignment="Right" FontSize="13" x:Name="OpenRank" Content="Рейтинг и история  →" Click="Details" Padding="14,7"/>
   </Grid>
   <Border Background="#272034" CornerRadius="11" Margin="0,0,0,8" Padding="16,10">
    <Grid>

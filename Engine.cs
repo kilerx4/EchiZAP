@@ -124,23 +124,25 @@ internal sealed class Engine : IDisposable
     public static volatile string LastError="",Hot="";
     public static long VideoAt;
     string previous="";
-    public async Task Switch(string args){
+    public async Task Switch(string args,Func<bool>? permitted=null){
         if(Alive && args==previous)return;
         if(args.Length==0){Stop();previous="";return;}
         await Validate(args);
+        if(permitted?.Invoke()==false)return;
         foreach(var p in Process.GetProcessesByName("winws2")){
             using(p)if(p.Id!=Pid && !p.HasExited)throw new Exception(Ui.L("Уже работает другой Zapret2. Остановите его перед запуском.","Another Zapret2 instance is running. Stop it first."));
         }
         string backup=Alive?previous:"";
         Stop();
         try{await Start(args);previous=args;}
-        catch{Stop();if(backup!="")await Start(backup);throw;}
+        catch{Stop();if(backup!=""&&permitted?.Invoke()!=false)await Start(backup);throw;}
     }
     async Task Start(string a){
         VideoAt=0;LastError=Hot="";
         var i=Info(a);
         i.RedirectStandardOutput=i.RedirectStandardError=true;
         proc=Process.Start(i)!;
+        var starting=proc;
         var ready=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         proc.OutputDataReceived+=(_,e)=>{
             if(e.Data==null||!e.Data.StartsWith("PL|"))return;
@@ -158,6 +160,7 @@ internal sealed class Engine : IDisposable
         var errors=proc.StandardError.ReadToEndAsync();
         if(!AssignProcessToJobObject(job,proc.Handle)){Stop();throw new Exception(Ui.L("Не удалось связать Zapret2 с приложением","Could not attach Zapret2 to the application"));}
         await Task.WhenAny(ready.Task,proc.WaitForExitAsync(),Task.Delay(5000));
+        if(proc!=starting)return;
         if(!Alive)throw new Exception(Ui.L("Ошибка Zapret2: ","Zapret2 error — ")+(await errors));
         if(!ready.Task.IsCompletedSuccessfully)throw new Exception(Ui.L("Не загружены профили Lua","Lua profiles did not load"));
     }

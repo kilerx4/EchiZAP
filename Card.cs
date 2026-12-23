@@ -80,6 +80,7 @@ internal class Card{
             else if(Last!=null && Last.Front.Ok!=Last.Data.Ok){state=Ui.L("Частично","Partial");color=Amber;}
         }
         if(index<2&&enable&&Last is {Ok:true,Verified:false}){state=Ui.L("Без подтверждения","Unverified");color=Amber;}
+        if(index==0&&enable&&v.Launching){state=v.LaunchStalled?Ui.L("Долгий запуск","Slow start"):Ui.L("Запуск","Starting");color=Amber;}
         status.Text=state;status.Foreground=dot.Fill=B(color);
         detail.Text=enable?Last?.Detail??Ui.L("Ожидание ответа","Waiting for response"):Ui.L("Правила не применяются","Rules inactive");
         detail.ToolTip=Ui.L("Время нового подключения по самому медленному адресу.","New connection time for the slowest endpoint.")+"\n"+detail.Text;

@@ -8,9 +8,19 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.6.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.6.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Same features as the Apple Silicon build |
+
+## If Discord gets stuck on Starting on Windows
+
+1. Quit Discord from the system tray. EchiZAP never closes it for you.
+2. When using a direct connection, wait for EchiZAP to resume and finish its first check. Leave Discord on **Auto**.
+3. Click **Launch Discord** below the service cards. EchiZAP tests the app page, a JavaScript sample and the gateway. If no address passes, check Events.
+
+This button supports the standard Discord Desktop installation. Only the new Discord process receives the selected addresses for that launch. The regular shortcut does not use them. Windows DNS, hosts and proxy settings stay unchanged. These tests cannot confirm sign-in or call audio.
+
+When EchiZAP detects a VPN route, including a split tunnel, it pauses Zapret2 and the local Telegram relay. It resumes after at least eight seconds of stable direct routing. If Telegram uses the EchiZAP proxy, disable it in Telegram while using your VPN.
 
 ## Change your photo
 
@@ -66,7 +76,7 @@ To inspect the boundary, run **EchiZAP.exe --check-sites** on Windows. The comma
 
 **Rankings and history** shows the last 24 hours. The engine can test 32 HTTPS profiles per service and track nine Discord UDP profiles during actual calls. Checks use separate sockets. Unconfirmed probes stay out of scoring. Auto weighs recent latency, failures, variability and sample count. Manual HTTPS choices remain fixed.
 
-The displayed time uses the slowest new connection, including TLS and the service response. Discord checks the API and WebSocket gateway. YouTube checks its 204 endpoint, API host and Googlevideo. The card shows the slower of the first two alongside the CDN result. It also indicates a recent Googlevideo handshake without measuring incoming downloads. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples five Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter and the selected app resolver.
+The displayed time uses the slowest new connection, including TLS and the service response. Discord checks the API and WebSocket gateway. YouTube checks its 204 endpoint, API host and Googlevideo. The card shows the slower of the first two alongside the CDN result. It also indicates a recent Googlevideo handshake without measuring incoming downloads. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples seven Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter and the selected app resolver.
 
 Switches apply to new connections. Working connections keep their previous route. Network outages, a process restart or a broken stream can still require reconnection.
 

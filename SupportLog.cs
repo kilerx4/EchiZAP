@@ -14,7 +14,7 @@ namespace EchiZAP;
 // Closed schema. No URLs, adapter names, IPs, user identifiers, free text or exception messages.
 internal enum Area { App, Discord, YouTube, Telegram, Voice, Engine }
 internal enum ActionKind { Start, Exit, Pause, Resume, Network, Mode, Probe, Candidate, Switch, VoiceStats,
-    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool, Update, ProbeStages, CandidateStages }
+    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool, Update, ProbeStages, CandidateStages, DiscordStart }
 internal enum Outcome { Ok, Failed, Slow, Unverified, Timeout, Dns, Tls, Tcp, Http, WebSocket, NoReply, NoNetwork,
     Auto, Manual, Off, Backup, Faster, Waiting, Connected, Receiving, Stalled, Split, Direct, Tunnel, Unknown,
     Access, Storage, Busy, Cancelled, Partial }
@@ -56,6 +56,7 @@ internal sealed class SupportLog {
     internal static Outcome Code(Sample s)=>s.Ok?(s.Ms>2500?Outcome.Slow:Outcome.Ok):s.Error switch {
         "DNS"=>Outcome.Dns,"TLS"=>Outcome.Tls,"no TCP" or "нет TCP"=>Outcome.Tcp,
         "timeout" or "таймаут"=>Outcome.Timeout,
+        "incomplete page" or "неполная страница" or "interrupted download" or "обрыв загрузки"=>Outcome.Partial,
         _ when s.Error.StartsWith("HTTP ",StringComparison.Ordinal)=>Outcome.Http,
         _ when s.Error.StartsWith("WS ",StringComparison.Ordinal)=>Outcome.WebSocket,_=>Outcome.NoReply};
     internal void Probe(int id,int profile,Report r,bool candidate=false){
@@ -179,7 +180,8 @@ internal sealed class SupportLog {
                     .OrderByDescending(x=>x.Utc).Take(25))info.WriteLine(row.Csv);
                 info.WriteLine("\nCSV fields\nProfile is one-based, 0 means no profile. Negative timing means no response.");
                 info.WriteLine("Probe / Candidate: A,B = endpoint times, C = engine confirmed, First/Second = endpoint results.");
-                info.WriteLine("Discord: API, gateway. YouTube: site, CDN. Telegram: DC2, DC4.");
+                info.WriteLine("Discord: API or app page (slower or failed), gateway. YouTube: site, CDN. Telegram: DC2, DC4.");
+                info.WriteLine("DiscordStart: A = verified page and script, B = verified gateway. Connected here means probes only. Stalled = client startup delayed.");
                 info.WriteLine("Switch: Profile = new, A = previous, B = optional Telegram DC. Negative DC = media.");
                 info.WriteLine("VoiceStats: RTT, loss in tenths of a percent, RTT variation, jitter buffer. No audio.");
                 info.WriteLine("ProxyState: sessions, first connection setup time of latest route, reused sockets, incoming data seen.");

@@ -2,6 +2,12 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.6.1 · Windows · Discord startup and VPN pause
+
+- Local single-file build passed 120 offline checks and 2,892 packet decisions. Cases include incomplete HTML, unexpected script URLs, address scope, delayed client startup, VPN reconnects and the resume delay.
+- On one physical IPv4 connection, isolated probes to five Discord endpoints saw WebSocket upgrades on all five with profile 18. Two repeatedly cut off the page after HTTP 200 and also interrupted the script download. Profile 23 returned complete HTML, a 192,000-byte script sample and a gateway upgrade on all five. With the two failing addresses listed first, the picker found working addresses on both profiles. Results depend on network and time.
+- A hidden Windows UI fixture detected an active Happ route and disabled the Discord launcher in both languages. Existing Discord and VPN sessions were left running. No end-to-end sign-in, client flag acceptance, audio playback or VPN reconnection was tested.
+
 ## 2.6.0 · Windows + macOS · Avatar
 
 Both offline suites cover the default state, landscape JPEG and portrait PNG decoding, crop boundaries, zoom, square output, local reload, invalid inputs, replacement, corrupt saved files and restoring the original. The Mac UI smoke test also opens the editor in both languages. These checks use a temporary directory and bundled or generated fixtures.

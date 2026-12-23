@@ -25,6 +25,18 @@ internal static class Ui {
         return line;
     }
 }
+// Do not restart the engine between quick VPN reconnects.
+internal sealed class TunnelPause {
+    internal bool Held{get;private set;}
+    long? directSince;
+    internal bool Update(bool tunnel,bool known,long now){
+        bool was=Held;
+        if(tunnel){Held=true;directSince=null;}
+        else if(!known)directSince=null;
+        else if(Held&&now-(directSince??=now)>=8000){Held=false;directSince=null;}
+        return Held!=was;
+    }
+}
 internal static class VpnRoutes {
     [DllImport("iphlpapi.dll")]static extern uint GetBestInterface(uint address,out uint index);
     internal static string Describe(int tunnels,int direct,int other,string name){
@@ -33,11 +45,12 @@ internal static class VpnRoutes {
         if(other>0||direct==0)return Ui.L("VPN не определён","VPN unknown");
         return Ui.L("Без VPN по маршрутам IPv4","No VPN on checked IPv4 routes");
     }
-    internal static string Read(){
+    internal static string Read()=>Inspect().Text;
+    internal static (string Text,bool Tunnel,bool Known) Inspect(){
         try{
             var adapters=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up && n.Supports(NetworkInterfaceComponent.IPv4)).ToArray();
             int tunnel=0,direct=0,other=0;string name="";
-            foreach(string address in new[]{"1.1.1.1","8.8.8.8","149.154.167.220","149.154.167.51","149.154.167.91"}){
+            foreach(string address in new[]{"1.1.1.1","9.9.9.9","162.159.135.232","162.159.136.234","149.154.167.220","149.154.167.51","149.154.167.91"}){
                 if(GetBestInterface(BitConverter.ToUInt32(IPAddress.Parse(address).GetAddressBytes()),out uint ix)!=0){other++;continue;}
                 var n=adapters.FirstOrDefault(x=>x.GetIPProperties().GetIPv4Properties()?.Index==ix);
                 if(n==null){other++;continue;}
@@ -46,24 +59,37 @@ internal static class VpnRoutes {
                 }else if(n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211)direct++;
                 else other++;
             }
-            return Describe(tunnel,direct,other,name);
-        }catch{return Describe(0,0,1,"");}
+            return (Describe(tunnel,direct,other,name),tunnel>0,other==0&&direct+tunnel>0);
+        }catch{return (Describe(0,0,1,""),false,false);}
     }
 }
 public partial class Shell {
     bool localizing;
     string vpnStatus="";
     DateTime nextVpn;
-    async void ReadVpn(){
-        if(DateTime.Now<nextVpn)return;
-        nextVpn=DateTime.Now.AddSeconds(6);
-        bool lang=Ui.En;
-        var result=await Task.Run(VpnRoutes.Read);
-        if(!shutting&&lang==Ui.En){
-            if(result!=vpnStatus)Log.Add(ActionKind.Vpn,Area.App,result==VpnRoutes.Describe(0,5,0,"")?Outcome.Direct:
-                result.StartsWith(Ui.L("VPN частично","VPN split"))?Outcome.Split:result.StartsWith(Ui.L("VPN включён","VPN on"))?Outcome.Tunnel:Outcome.Unknown);
-            vpnStatus=result;Paint();
+    readonly TunnelPause tunnelPause=new();
+    bool VpnHold=>tunnelPause.Held;
+    void ReadVpn(){
+        if(DateTime.Now<nextVpn||shutting)return;
+        nextVpn=DateTime.Now.AddSeconds(2);
+        var route=VpnRoutes.Inspect();
+        if(route.Text!=vpnStatus&&!preview)Log.Add(ActionKind.Vpn,Area.App,
+            route.Tunnel?(route.Text.StartsWith(Ui.L("VPN частично","VPN split"))?Outcome.Split:Outcome.Tunnel):
+            route.Known?Outcome.Direct:Outcome.Unknown);
+        vpnStatus=route.Text;
+        if(!preview&&tunnelPause.Update(route.Tunnel,route.Known,Environment.TickCount64)){
+            generation++;pending=true;refreshRequested=false;
+            checkedAt=next=nextRace=nextVideo=default;
+            foreach(var c in cards)c.Clear();
+            if(VpnHold){
+                launchLife?.Cancel();engine.Stop();StopTelegram();
+                raceText=Ui.L("Проверки приостановлены","Checks paused");
+                Event(Ui.L("Маршрут VPN. Zapret2 и локальный прокси Telegram на паузе.","VPN route detected. Zapret2 and the local Telegram relay are paused."));
+            }else{
+                Event(Ui.L("VPN отключён. Возобновляем работу.","VPN disconnected. Resuming."));
+            }
         }
+        Paint();
     }
     void ToggleLocale(object sender,RoutedEventArgs e){
         Ui.En=!Ui.En;

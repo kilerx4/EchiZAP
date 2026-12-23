@@ -96,6 +96,7 @@ internal class Ranking {
     }
 }
 internal class Journal {
+    public int DiscordProbeVersion {get;set;}
     public int YouTubeProbeVersion {get;set;}
     public Ranking[] Sets {get;set;}=Enumerable.Range(0,7).Select(_=>new Ranking()).ToArray();
     public int VoiceIndex{get;set;}
@@ -117,13 +118,18 @@ internal class Journal {
                 j.Sets[1]=new Ranking{Winner=0};
                 j.YouTubeProbeVersion=1;
             }
+            // Older Discord scores counted tiny API replies even if the UI body was cut off.
+            if(j.DiscordProbeVersion<1){
+                j.Sets[0]=new Ranking{Winner=22};
+                j.DiscordProbeVersion=1;
+            }
             foreach(var s in j.Sets)s.Trim(Ranking.Now);
             return j;
-        }catch{var j=new Journal{YouTubeProbeVersion=1};j.Sets[0].Winner=8;j.Sets[1].Winner=0;return j;}
+        }catch{var j=new Journal{YouTubeProbeVersion=1,DiscordProbeVersion=1};j.Sets[0].Winner=22;j.Sets[1].Winner=0;return j;}
     }
     public void Save(string path){
         if(path=="")return;
-        YouTubeProbeVersion=1;
+        DiscordProbeVersion=YouTubeProbeVersion=1;
         History.RemoveAll(x=>x.Time<Ranking.Now-86400);foreach(var s in Sets)s.Trim(Ranking.Now);
         var tmp=path+".tmp";File.WriteAllText(tmp,JsonSerializer.Serialize(this));File.Move(tmp,path,true);
     }

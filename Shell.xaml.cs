@@ -57,7 +57,7 @@ public partial class Shell:Window{
     string lastTg="",errTg="";
     void StopTelegram(){tg?.Dispose();tg=null;lastTg="";errTg="";}
     void SetTelegram(){
-        if(wire==null || !running || cards[2].Rule.Mode==-1){StopTelegram();return;}
+        if(wire==null || !running || VpnHold || cards[2].Rule.Mode==-1){StopTelegram();return;}
         try{
             int mode=cards[2].Rule.Mode;
             if(tg==null){
@@ -134,7 +134,7 @@ public partial class Shell:Window{
         Closing+=(_,e)=>{if(!quitting){e.Cancel=true;Hide();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};
         if(!preview)System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=AddressChanged;
-        Closed+=(_,_)=>{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;timer.Stop();updates.Dispose();StopAntigravity();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
+        Closed+=(_,_)=>{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;timer.Stop();launchLife?.Cancel();updates.Dispose();StopAntigravity();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
         timer.Tick+=(_,_)=>{if(!preview)updates.Tick();ReadVpn();Step();};
         Loaded+=async (_,_)=>{
             if(!preview){
@@ -166,7 +166,7 @@ public partial class Shell:Window{
         };
     }
     void AddressChanged(object? sender,EventArgs args){
-        if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{if(!shutting)Request();}));
+        if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{if(!shutting){nextVpn=default;ReadVpn();Request();}}));
     }
     void Save(){
         if(preview)return;
@@ -189,15 +189,15 @@ public partial class Shell:Window{
         if(Events.Children.Count>60)Events.Children.RemoveAt(60);
     }
     void Toggle(){
-        if(!ready||shutting)return;generation++;nextRace=default;
-        running=!running;if(!running)StopAntigravity();Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
+        if(!ready||shutting)return;generation++;nextRace=default;nextVpn=default;ReadVpn();
+        running=!running;if(!running){launchLife?.Cancel();StopAntigravity();StopTelegram();engine.Stop();}Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
         foreach(var c in cards){c.Clear();}
         Event(running?Ui.L("Возобновляем работу.","Resuming."):Ui.L("Модуль остановлен пользователем.","Stopped by user."));
-        Step();
+        Step();Paint();
     }
     void PowerClick(object s,RoutedEventArgs e)=>Toggle();
     void Retry(object s,RoutedEventArgs e)=>Request();
-    void Request(){if(!running||!ready)return;refreshRequested=true;Step();}
+    void Request(){if(!running||!ready||VpnHold)return;refreshRequested=true;Step();}
     void Change(int id){
         if(localizing)return;
         if(!ready)return;generation++;nextRace=default;
@@ -209,17 +209,23 @@ public partial class Shell:Window{
     }
     int[] Modes()=>cards.Select(c=>c.Rule.Effective).ToArray();
     void Paint(){
-        bool enabled=running&&engine.Alive;
-        int n=cards.Count(c=>c.Rule.Effective>=0),ok=cards.Count(c=>c.Rule.Effective>=0&&c.Healthy && c.Last?.Verified==true && (c!=cards[2]||tg!=null&&!tg.RecentFailure) && (c!=cards[0]||(!voice.Silent&&!voice.Issue)));
+        bool enabled=running&&!VpnHold&&engine.Alive;
+        int n=cards.Count(c=>c.Rule.Effective>=0),ok=cards.Count(c=>c.Rule.Effective>=0&&c.Healthy && c.Last?.Verified==true && (c!=cards[2]||tg!=null&&!tg.RecentFailure) && (c!=cards[0]||(!voice.Silent&&!voice.Issue&&!voice.Launching)));
         string h=!ready?Ui.L("Подготовка модуля","Preparing engine"):error!=""?Ui.L("Ошибка запуска","Startup error"):!running?Ui.L("Остановлено","Stopped"):n==0?Ui.L("Все сервисы выключены","All services off"):wire==null?Ui.L("Нет прямого подключения","No direct connection"):!enabled?Ui.L("Запускаем Zapret2","Starting Zapret2"):checkedAt==default?Ui.L("Проверяем соединения","Checking connections"):ok==n?Ui.L("Все проверки пройдены","All checks passed"):Ui.L($"Проверки пройдены   {ok} из {n}",$"Checks passed   {ok} of {n}");
         if(n==1 && enabled && wire!=null && checkedAt!=default)h=ok==1?Ui.L("Проверки пройдены","Checks passed"):Ui.L("Есть сбой соединения","Connection issue");
+        if(running&&VpnHold)h=Ui.L("Автопауза · VPN","Paused for VPN");
         Headline.Text=h;
         string hue=error!=""?Card.Red:!running||n==0?Card.Gray:enabled&&wire!=null&&ok==n?Card.Green:checkedAt!=default&&ok==0?Card.Red:Card.Amber;
         Lamp.Fill=Card.B(hue);TrayColor(hue);
         Route.Text=error!=""?Ui.L("Подробности в событиях","See events for details"):!running?Ui.L("Проверки сервисов и обработка трафика выключены","Service checks and traffic processing are off"):wire==null?Ui.L("Ожидание Ethernet или Wi-Fi","Waiting for Ethernet or Wi-Fi"):wire.Name+Ui.L("   /   прямая проверка","   /   direct checks")+"   ·   "+vpnStatus;
         Clock.Text=checkedAt==default?"—":checkedAt.ToString("HH:mm:ss");
         Power.Content=running?Ui.L("Остановить","Stop"):Ui.L("Запустить","Start");Power.IsEnabled=ready;
-        Refresh.Content=busy?Ui.L("Проверяем…","Checking…"):Ui.L("Проверить","Check");Refresh.IsEnabled=running&&!busy&&n>0;
+        Refresh.Content=busy?Ui.L("Проверяем…","Checking…"):Ui.L("Проверить","Check");Refresh.IsEnabled=running&&!VpnHold&&!busy&&n>0;
+        if(running&&VpnHold)Route.Text=vpnStatus+Ui.L("  ·  возобновление после отключения","  ·  resumes after disconnect");
+        DcLaunch.IsEnabled=enabled&&!busy&&!dcLaunching&&!preview&&cards[0].Rule.Effective>=0;
+        DcLaunch.ToolTip=Ui.L("Сначала выйдите из Discord через трей. Проверим загрузку и выберем адреса на один запуск.","Quit Discord from the tray first. Test downloads and pick addresses for one launch.");
+        DcLaunch.Content=dcLaunching?Ui.L("Подбор…","Testing…"):Ui.L("Запустить Discord","Launch Discord");
+
         foreach(var c in cards)c.Paint(enabled,voice,tg,YtLabel,sessionVoice);
         Race.Text=raceText;
         Race.ToolTip=Ui.L("Нажмите «Рейтинг и история», чтобы посмотреть все замеры.","Open Rankings and history for all results.");
@@ -228,9 +234,10 @@ public partial class Shell:Window{
         bool linked=tg!=null&&tg.Sessions>0&&tg.InBytes>0;
         TgTitle.Text=tg==null?"Telegram Desktop":("Telegram Desktop   ·   127.0.0.1:"+tg.Port);
         TgInfo.Text=tg==null?(errTg!=""?Ui.L("Не удалось запустить прокси. См. события.","Local proxy failed. See events."):Ui.L("Локальный прокси выключен","Local proxy off")):linked?Ui.L("Трафик идёт через EchiZAP. Для связи оставьте его в трее.","Traffic is using EchiZAP. Keep the app in the system tray."):Ui.L("Нажмите кнопку и подтвердите локальный прокси в Telegram.","Click the button and confirm the local proxy in Telegram.");
+        if(running&&VpnHold)TgInfo.Text=Ui.L("Прокси на паузе. Для работы через VPN отключите его в Telegram.","Relay paused. Disable it in Telegram to use your VPN.");
         TgConnect.Content=linked?Ui.L("Настройки Telegram","Telegram settings"):Ui.L("Подключить Telegram","Connect Telegram");
         tray.ContextMenuStrip!.Items[2].Text=running?Ui.L("Остановить","Stop"):Ui.L("Запустить","Start");
-        tray.ContextMenuStrip.Items[1].Enabled=running&&!busy;
+        tray.ContextMenuStrip.Items[1].Enabled=running&&!VpnHold&&!busy;
         UiLabel4.Text=!prefs.Logging?Ui.L("Запись выкл.","Logging off"):Log.WriteFailed?Ui.L("Ошибка записи","Log error"):Ui.L("Журнал · 24 ч","Log · 24 h");
         tray.Text="EchiZAP  ·  "+h;
     }
@@ -246,7 +253,7 @@ public partial class Shell:Window{
     DateTime nextVideo;
     async void Step(){
         if(busy||!ready||shutting)return;
-        if(!running&&!pending)return;
+        if(VpnHold||dcLaunching||!running&&!pending)return;
         busy=true;
         try{
             bool configuring=pending;
@@ -292,7 +299,7 @@ public partial class Shell:Window{
                 }
                 if(configuring||changedAdapter||videoChanged){
                     Paint();Apply();
-                    await engine.Switch(Engine.Build(Modes(),wire.Index,videoScope));
+                    await engine.Switch(Engine.Build(Modes(),wire.Index,videoScope),()=>running&&!VpnHold&&!pending&&!shutting);
                     if(pending||!running||shutting)return;
                 }
                 SetTelegram();
@@ -304,24 +311,28 @@ public partial class Shell:Window{
                 Event(Ui.L("Модуль остановился, восстанавливаем работу.","Engine stopped. Recovering."),Card.Amber);
                 Log.Add(ActionKind.Restart,Area.Engine,Outcome.Failed,a:engineFaults);
                 retryEngine=DateTime.Now.AddSeconds(20);
-                Apply();await engine.Switch(Engine.Build(Modes(),wire.Index,videoScope));
+                Apply();await engine.Switch(Engine.Build(Modes(),wire.Index,videoScope),()=>running&&!VpnHold&&!pending&&!shutting);
             }
+            if(VpnHold||pending||!running||shutting)return;
             if(tg!=null && tg.Sessions>0 && tg.InBytes>0 && lastTg!=tg.Dcs){
                 lastTg=tg.Dcs;Event(Ui.L("Telegram Desktop  ·  есть входящие данные через ","Telegram Desktop  ·  received data from ")+lastTg,Card.Green);
             }
             if(tg!=null && tg.Sessions==0)lastTg="";
             UpdateRates();
             if(DateTime.Now<next&&!refreshRequested){Scout();return;}
+            bool manual=refreshRequested;
             refreshRequested=false;Paint();
             var route=wire;
-            var tasks=cards.Select((c,i)=>c.Rule.Effective<0?Task.FromResult<Report?>(null):Probe(i,route)).ToArray();
             if(cards[0].Rule.Effective>=0)voice.Read();
+            if(manual||voice.Launching||cards[0].Last==null)nextDiscordPage=default;
+            var tasks=cards.Select((c,i)=>c.Rule.Effective<0?Task.FromResult<Report?>(null):Probe(i,route)).ToArray();
             var results=await Task.WhenAll(tasks);
             if(pending||!running||shutting)return;
             var now=checkedAt=DateTime.Now;bool changed=false;
             if(Engine.LastError!=""){Log.Add(ActionKind.Fault,Area.Engine,Outcome.Failed);Event(Ui.L("Ошибка правила: ","Rule error — ")+Engine.LastError,Card.Red);Engine.LastError="";}
             if(cards[0].Rule.Effective>=0){
                 UpdateCall();
+                if(voice.LaunchStalled)Log.Add(ActionKind.DiscordStart,Area.Discord,Outcome.Stalled,cards[0].Rule.Effective+1);
                 if(voice.Live||voice.Issue)Log.Add(ActionKind.VoiceStats,Area.Voice,voice.Issue?Outcome.Stalled:voice.Heard?Outcome.Receiving:Outcome.Waiting,
                     sessionVoice+1,voice.Rtt,(int)Math.Round(voice.Loss*10),(int)voice.Variation,voice.JitterBuffer);
             }
@@ -332,9 +343,9 @@ public partial class Shell:Window{
                 var c=cards[i];var old=c.Last;
                 Log.Probe(i,i==2?0:c.Rule.Effective+1,r);
                 c.Add(r);
-                bool issue=i==0&&voice.Issue;
+                bool issue=i==0&&(voice.Issue||voice.Launching);
                 bool bad=!c.Healthy||issue;
-                string reason=issue?(voice.VoiceBad?voice.Status:Ui.L("нет связи со шлюзом","gateway unavailable")):!r.Ok?r.Detail:Ui.L("ответ ","response ")+r.Ms+Ui.L(" мс"," ms");
+                string reason=issue?(voice.VoiceBad||voice.Launching?voice.Status:Ui.L("нет связи со шлюзом","gateway unavailable")):!r.Ok?r.Detail:Ui.L("ответ ","response ")+r.Ms+Ui.L(" мс"," ms");
                 if(old==null||old.Ok!=r.Ok||(old.Ms>2500)!=(r.Ms>2500))
                     Event(c.Name+"  ·  "+(bad?reason:Ui.L("ответ ","response ")+r.Ms+Ui.L(" мс"," ms")),bad?Card.Amber:Card.Green);
                 var track=book.Sets[i];
@@ -346,19 +357,21 @@ public partial class Shell:Window{
                 else if(old?.Verified!=false||old.Stages?.Hint!=r.Stages?.Hint)
                     Event(c.Name+"  ·  "+r.Stages?.Hint+Ui.L(" · вне рейтинга"," · excluded"),Card.Amber);
                 if(c.Rule.Mode!=0)continue;
-                bool emergency=i==0 && voice.CanSwitch&&!voice.VoiceBad;
+                bool emergency=i==0 && (voice.CanSwitch&&!voice.VoiceBad||voice.LaunchStalled&&!r.Ok);
                 if(Choose(i,emergency))changed=true;
             }
             if(changed)next=DateTime.Now.AddSeconds(3);
+            else if(cards[0].Rule.Effective>=0&&voice.Launching)next=now.AddSeconds(9);
             else next=now.AddSeconds(cards.Take(2).Any(c=>c.Rule.Effective>=0&&!c.Healthy)?11:prefs.Quiet?60:22);
             Backup();Scout();
             if(voice.Status!=prior&&voice.Silent&&cards[0].Rule.Effective>=0&&!prior.Contains(Ui.L("нет входящих","no incoming")))Event("Discord  ·  "+voice.Status+Ui.L(". Возможна пауза в разговоре.",". Others may be silent."),Card.Amber);
             prior=voice.Status;
-        }catch(Exception e){Problem(e);}
+        }catch(Exception) when(VpnHold||!running||shutting){}
+        catch(Exception e){Problem(e);}
         finally{
             busy=false;Paint();
             if(shutting)Quit();
-            else if(pending||refreshRequested&&running&&Modes().Any(n=>n>=0))_ = Dispatcher.BeginInvoke(Step);
+            else if(!VpnHold&&(pending||refreshRequested&&running&&Modes().Any(n=>n>=0)))_ = Dispatcher.BeginInvoke(Step);
         }
     }
     async Task<Report?> Probe(int i,Wire w){
@@ -367,7 +380,11 @@ public partial class Shell:Window{
             if(tg==null)return new Report(new(-1,Ui.L("выкл.","off")),new(-1,Ui.L("выкл.","off")),"DC2","DC4");
             return await tg.Measure();
         }
-        return await Probes.Matched(i,w,cards[i].Rule.Effective);
+        bool page=i==0&&DateTime.UtcNow>=nextDiscordPage;
+        if(!running||VpnHold||shutting||pending)return null;
+        var result=await Probes.Matched(i,w,cards[i].Rule.Effective,page);
+        if(page&&result.Ok&&result.Verified)nextDiscordPage=DateTime.UtcNow.AddSeconds(prefs.Quiet?300:90);
+        return result;
     }
     async Task InspectApp(){
         string log=Path.Combine(folder,"verify.log");

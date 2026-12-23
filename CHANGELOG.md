@@ -2,6 +2,15 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.6.1 · Windows
+
+[Скачать / Download](https://github.com/kilerx4/EchiZAP/releases/download/v2.6.1/EchiZAP.exe) · [Подробности / Details](releases/v2.6.1.md)
+
+- Кнопка «Запустить Discord» подбирает адреса для одного запуска. Проверка загрузки окна учитывает обрывы после HTTP 200 и зависание на Starting. Рейтинг Discord обновляется с профиля № 23.
+- При обнаружении VPN Zapret2 и локальный прокси Telegram встают на паузу. Возобновление после восьми секунд стабильного прямого маршрута.
+- Launch Discord tests page, script and gateway addresses for one launch. Auto mode checks for incomplete downloads, tracks delayed startup and resets the Discord ranking to start with profile 23.
+- VPN routes pause Zapret2 and the Telegram relay until direct routing has been stable for eight seconds.
+
 ## 2.6.0 · Windows + macOS
 
 [Windows](releases/v2.6.0.md) · [macOS](releases/mac-v2.6.0.md)

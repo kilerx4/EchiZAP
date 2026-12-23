@@ -45,7 +45,7 @@ public partial class Shell{
         try{if(!preview)book.Save(journalFile);}catch{Event(Ui.L("Не удалось записать статистику","Could not save statistics"),Card.Amber);}
     }
     void Apply(){
-        if(!ready||!running)return;
+        if(!ready||!running||VpnHold)return;
         Engine.SetRules(Modes(),book.VoiceIndex);
     }
     internal void SetVoice(int choice){
@@ -106,7 +106,7 @@ public partial class Shell{
     }
     internal void Boost(){nextRace=nextTg=default;Request();}
     async void Scout(){
-        if(scouting||wire==null||pending||shutting||!running||!engine.Alive||DateTime.Now<nextRace)return;
+        if(VpnHold||dcLaunching||scouting||wire==null||pending||shutting||!running||!engine.Alive||DateTime.Now<nextRace)return;
         scouting=true;
         var gen=generation;var w=wire;
         try{
@@ -114,7 +114,9 @@ public partial class Shell{
                 var rule=cards[s].Rule;
                 if(rule.Mode!=0)return null;
                 int id=book.Sets[s].Candidate(rule.Profile);
-                var r=await Probes.Matched(s,w,id);
+                // Include the page for a new or stale candidate, or when the client is stuck.
+                bool full=s==0&&(voice.Launching||book.Sets[0].Stats(id,Ranking.Now).Age>=180);
+                var r=await Probes.Matched(s,w,id,full);
                 return (s,id,r);
             }
             var tests=new[]{Check(0),Check(1)};
@@ -131,7 +133,7 @@ public partial class Shell{
                 if(r.Detail.Contains("429")){rateLimit=true;continue;}
                 var b=book.Sets[s];
                 b.Add(id,r.Verified?r.Ms:-2,false);
-                if(!busy && !pending && cards[s].Rule.Mode==0)Choose(s);
+                if(!busy && !dcLaunching && !pending && cards[s].Rule.Mode==0)Choose(s);
             }
             var counts=book.Sets.Take(2).Select(b=>b.ConfirmedCount).ToArray();
             bool exploring=Enumerable.Range(0,2).Any(i=>cards[i].Rule.Mode==0 && counts[i]<32 && book.Sets[i].Samples.Select(x=>x.Id).Distinct().Count()<32);

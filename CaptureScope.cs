@@ -37,6 +37,8 @@ internal static class CaptureScope {
         if(groups.Length==0)throw new InvalidDataException("Missing service addresses");
         return "("+string.Join(" or ",groups)+")";
     }
+    internal static bool IsDiscord(IPAddress ip)=>ip.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork&&
+        Discord.Any(prefix=>IPNetwork.Parse(prefix).Contains(ip));
     static readonly string dc=Addresses(Discord),tg=Addresses(Telegram());
     // These networks validate DNS answers. They are never themselves driver rules.
     static readonly IPNetwork[] guard=Google.Select(x=>IPNetwork.Parse(x)).ToArray();

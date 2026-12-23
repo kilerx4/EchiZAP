@@ -66,7 +66,7 @@ internal static class AntigravityLaunch {
         }catch{token.Dispose();throw;}
     }
 
-    static string EnvironmentFor(SafeAccessTokenHandle token,string proxy){
+    static string EnvironmentFor(SafeAccessTokenHandle token,string? proxy){
         if(!CreateEnvironmentBlock(out var block,token,false))throw new IOException();
         var entries=new SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         try{
@@ -75,21 +75,30 @@ internal static class AntigravityLaunch {
                 if(pos>0)entries[item[..pos]]=item[(pos+1)..];
             }
         }finally{DestroyEnvironmentBlock(block);}
-        foreach(var name in new[]{"HTTP_PROXY","HTTPS_PROXY","ALL_PROXY"})entries[name]=proxy;
-        entries["NO_PROXY"]="localhost,127.0.0.1,::1";
+        if(proxy!=null){
+            foreach(var name in new[]{"HTTP_PROXY","HTTPS_PROXY","ALL_PROXY"})entries[name]=proxy;
+            entries["NO_PROXY"]="localhost,127.0.0.1,::1";
+        }
         var data=new StringBuilder();
         foreach(var kv in entries)data.Append(kv.Key).Append('=').Append(kv.Value).Append('\0');
         return data.Append('\0').ToString();
     }
 
     internal static Process Start(int port){
-        using var token=Limited();
         string proxy="http://127.0.0.1:"+port;
-        var cmd=new StringBuilder($"\"{App}\" --proxy-server={proxy} --disable-quic");
+        return StartLimited(App,"--proxy-server="+proxy+" --disable-quic",proxy);
+    }
+    internal static Process Discord(string app,IPAddress page,IPAddress gateway){
+        if(!string.Equals(app,DiscordStart.FindClient(),StringComparison.OrdinalIgnoreCase))throw new IOException();
+        return StartLimited(app,DiscordStart.Arguments(page,gateway),null);
+    }
+    static Process StartLimited(string app,string args,string? proxy){
+        using var token=Limited();
+        var cmd=new StringBuilder($"\"{app}\" {args}");
         var si=new StartupInfo{Size=Marshal.SizeOf<StartupInfo>()};
         var env=Marshal.StringToHGlobalUni(EnvironmentFor(token,proxy));
         try{
-            if(!CreateProcessWithTokenW(token,0,App,cmd,0x400,env,Root,ref si,out var child))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            if(!CreateProcessWithTokenW(token,0,app,cmd,0x400,env,Path.GetDirectoryName(app)!,ref si,out var child))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
             try{return Process.GetProcessById(child.Id);}
             finally{CloseHandle(child.Thread);CloseHandle(child.Process);}
         }finally{Marshal.FreeHGlobal(env);}
