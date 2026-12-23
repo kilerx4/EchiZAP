@@ -74,7 +74,7 @@ internal partial class Ranking {
     public int ConfirmedCount=>Samples.Where(x=>x.Ms!=-2&&x.Time>=Now-86400).Select(x=>x.Id).Distinct().Count();
     public int Candidate(int current){
         var list=Table(32).Where(x=>x.Id!=current).ToArray();
-        int[] priority={15,14,0,1,11,10,17,18,28,21,24,29};
+        int[] priority={5,27,4,13,30,15,14,0,1,11,10,17,18,28,21,24,29};
         var pending=list.Where(x=>(x.Count==0||x.Age>7200)&&!Samples.Any(s=>s.Id==x.Id&&s.Ms==-2&&s.Time>=Now-1200)).OrderByDescending(x=>x.Age).ThenBy(x=>Array.IndexOf(priority,x.Id) is int p && p>=0?p:99).ToArray();
         var more=list.Where(x=>x.Wins==1&&x.Count==1&&x.Age>=18).OrderBy(x=>x.Score).FirstOrDefault();
         if(more!=null && (Samples.Count%3!=0||pending.Length==0))return more.Id;
@@ -112,11 +112,12 @@ internal class Journal {
             if(new FileInfo(path).Length>12_000_000)throw new IOException();
             var j=JsonSerializer.Deserialize<Journal>(File.ReadAllText(path))!;
             if(j.Sets.Length!=7||j.Sets.Any(s=>s.Winner is <0 or >31)||j.VoiceIndex is <0 or >8||j.LockedVoice is <-1 or >8 ||j.Switches==null||j.History==null)throw new IOException();
-            // Older YouTube results did not test the API route. Re-check that
+            // Older YouTube results used the redirector, not a media node. Re-check that
             // service only. Preserve manual choices and the other six groups.
-            if(j.YouTubeProbeVersion<1){
-                j.Sets[1]=new Ranking{Winner=0};
-                j.YouTubeProbeVersion=1;
+            if(j.YouTubeProbeVersion<2){
+                j.Sets[1]=new Ranking{Winner=5};
+                j.History.RemoveAll(x=>x.Id==1);
+                j.YouTubeProbeVersion=2;
             }
             // v2 counts only complete page, script, API and Gateway ACK checks.
             if(j.DiscordProbeVersion<2){
@@ -126,11 +127,11 @@ internal class Journal {
             }
             foreach(var s in j.Sets)s.Trim(Ranking.Now);
             return j;
-        }catch{var j=new Journal{YouTubeProbeVersion=1,DiscordProbeVersion=2};j.Sets[0].Winner=22;j.Sets[1].Winner=0;return j;}
+        }catch{var j=new Journal{YouTubeProbeVersion=2,DiscordProbeVersion=2};j.Sets[0].Winner=22;j.Sets[1].Winner=5;return j;}
     }
     public void Save(string path){
         if(path=="")return;
-        DiscordProbeVersion=2;YouTubeProbeVersion=1;
+        DiscordProbeVersion=2;YouTubeProbeVersion=2;
         History.RemoveAll(x=>x.Time<Ranking.Now-86400);foreach(var s in Sets)s.Trim(Ranking.Now);
         var tmp=path+".tmp";File.WriteAllText(tmp,JsonSerializer.Serialize(this));File.Move(tmp,path,true);
     }

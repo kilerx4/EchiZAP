@@ -149,7 +149,7 @@ public partial class Shell{
                 if(canStart && (automatic.IsChecked==true)!=started)Startup.Set(!started);
                 var updated=new Options(trayOnly.IsChecked==true,notices.IsChecked==true,quiet.IsChecked==true,logging.IsChecked==true,community.IsChecked==true,autoCheck.IsChecked==true,secure.IsChecked==true);
                 updated.Save();
-                if(updated.ProtectedDns!=prefs.ProtectedDns){SecureDns.Configure(updated.ProtectedDns);nextVideo=default;}
+                if(updated.ProtectedDns!=prefs.ProtectedDns){SecureDns.Configure(updated.ProtectedDns);endpoints=new();nextVideo=default;}
                 prefs=updated;updates.Configure(prefs.AutoCheck);
                 Log.On(!preview&&prefs.Logging);LogSettings();
                 tg?.ConfigureCommunity(prefs.Community&&!preview&&cards[2].Rule.Mode==0,folder);

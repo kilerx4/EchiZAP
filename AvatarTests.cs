@@ -37,6 +37,9 @@ internal static class AvatarTests{
             AvatarPhoto.Save(home,upper);
             var restored=AvatarPhoto.Saved(home);
             check(restored is {Width:384,Height:384}&&File.ReadAllBytes(path).SequenceEqual(upper.Png),"avatar persistent square PNG");
+            var modified=File.GetLastWriteTimeUtc(path);
+            check(AvatarPhoto.Saved(home)!=null&&File.GetLastWriteTimeUtc(path)==modified&&File.ReadAllBytes(path).SequenceEqual(upper.Png),
+                "avatar reopening preserves crop bytes and modification time");
             foreach(var bad in new[]{new byte[24],upper.Png[..24],new byte[]{0xff,0xd8,0xff}}){
                 try{AvatarPhoto.Read(new MemoryStream(bad));throw new Exception("avatar input accepted");}
                 catch(Exception e)when(e is InvalidDataException or ArgumentException or System.Runtime.InteropServices.ExternalException){}

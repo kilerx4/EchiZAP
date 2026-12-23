@@ -213,6 +213,15 @@ internal static class DriverScopeTests {
                 if(Match(eval,strict,ip,443,true,false,Array.Empty<byte>(),true)!=included)throw new IOException("Wrong initial SYN "+ip);
                 exact++;
             }
+            var publicIp=IPAddress.Parse("93.184.216.34");
+            var node=VideoNode.Verify("rr2---sn-1234-ab.googlevideo.com",publicIp,[publicIp])!;
+            string edge=await Generated(new[]{-1,0,-1},CaptureScope.Video([],[node]));
+            foreach(bool udp in new[]{true,false}){
+                if(!Match(eval,edge,publicIp.ToString(),443,true,udp)||Match(eval,edge,"93.184.216.35",443,true,udp)||
+                   Match(eval,edge,publicIp.ToString(),53,true,udp)||Match(eval,edge,publicIp.ToString(),443,false,udp))
+                    throw new IOException("Wrong ISP video cache scope");
+            }
+            check(true,"8 ISP cache decisions: exact address, neighbor, port and direction");
             string empty=await Generated(new[]{0,0,0},"false");
             if(Match(eval,empty,"142.251.155.4",443,true,false)||!Match(eval,empty,"162.159.135.232",443,true,false)||
                !Match(eval,empty,"149.154.167.99",443,true,false))throw new IOException("DNS failure changed another service");

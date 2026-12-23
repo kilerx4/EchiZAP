@@ -2,6 +2,13 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.8.0 · Windows · YouTube playback and portrait
+
+- Reproduced a loaded page with the player stuck at zero when the provider-hosted video server was excluded. Checked all 32 TCP profiles against three media servers. No single profile worked on every address. Profile 6 repeatedly reached the local cache.
+- Tested the public videos *Me at the zoo* and *Big Buck Bunny* in a separate, signed-out Yandex Browser 26.11.3.960 session. A temporary loopback CONNECT test harness bound test sockets to a physical Ethernet adapter and applied the engine’s profile 6 to those sockets. The VPN remained connected for the desktop. With an initially empty media list, both runs received HTTP 200 on `/videoplayback` after discovery. The first reached the end and the second advanced past 14 seconds. Neither needed a page reload in these two runs. Earlier runs with a low connection cap on the test harness were inconclusive.
+- The harness exercises TCP, the media address filter and profile logic. It does not certify native browser QUIC, an existing signed-in session, every network or sustained HD playback. Some alternate CDN requests returned errors. The in-app check only expects HTTPS 204 from a media server and does not request the video.
+- Offline checks cover invalid names, private IPs, missing or conflicting DNS, media target selection, ranking migration and photo persistence. Synthetic packets exercise the exact provider address, its neighbor, the wrong port and inbound traffic. Rendered both languages at minimum width with the default portrait and a pre-existing 384 × 384 PNG. File bytes and crop stayed unchanged.
+
 ## 2.7.0 · Windows · Discord auto selection
 
 - The local single-file build passed 147 offline checks and 2,892 packet decisions. Tests cover a late truncated body, changed script bytes under the same name, unexpected MIME and API hosts, missing Hello or ACK, cancellation, rate limits, ranking migration, stale backups, latency variation and cooldowns.

@@ -31,6 +31,9 @@ internal record Wire(string Name,int Index,IPAddress Address)
 #if MAC_APP
     public int ProxyPort{get;init;}
 #endif
+#if ECHIZAP_WINDOWS
+    internal VideoNode? Video{get;init;}
+#endif
     public int Candidate {get;init;}=-1;
     internal ProbeProgress? Progress{get;init;}
     public System.Collections.Concurrent.ConcurrentBag<int> Ports {get;init;}=new();
@@ -95,6 +98,7 @@ internal record Sample(int Ms,string Error=""){
 }
 internal record Report(Sample Front,Sample Data,string First,string Second,bool Verified=true){
     internal bool Full{get;init;}
+    internal bool MediaChecked{get;init;}
     internal bool RateLimited=>Front.Error is "HTTP 429" or "WS 429"||Data.Error is "HTTP 429" or "WS 429";
     internal ProbeStages? Stages{get;init;}
     public bool Ok=>Front.Ok && Data.Ok;
@@ -183,10 +187,22 @@ internal static class Probes{
 #endif
     public static async Task<Report> Measure(int svc,Wire wire){
         if(svc==1){
-            var checks=await Task.WhenAll(Check(wire,"https://www.youtube.com/generate_204"),Check(wire,"https://redirector.googlevideo.com/"),Check(wire,"https://youtubei.googleapis.com/"));
+#if ECHIZAP_WINDOWS
+            var node=wire.Video;
+            var media=node==null?Check(wire,"https://redirector.googlevideo.com/"):
+                Check(wire,"https://"+node.Host+"/generate_204",node.Address);
+#else
+            var media=Check(wire,"https://redirector.googlevideo.com/");
+#endif
+            var checks=await Task.WhenAll(Check(wire,"https://www.youtube.com/generate_204"),media,Check(wire,"https://youtubei.googleapis.com/"));
             // Keep the limiting front-end result visible and the existing CDN column.
             bool api=checks[0].Ok&&(!checks[2].Ok||checks[2].Ms>=checks[0].Ms);
+#if ECHIZAP_WINDOWS
+            return new Report(api?checks[2]:checks[0],checks[1],api?"API":Ui.L("Сайт","Site"),
+                node==null?Ui.L("Редирект","Redirect"):Ui.L("Видеосервер","Video server")){MediaChecked=node!=null};
+#else
             return new(api?checks[2]:checks[0],checks[1],api?"YT API":"YouTube","CDN • TLS");
+#endif
         }
         var pair=svc switch{
            0=>("https://discord.com/api/v10/gateway","https://gateway.discord.gg/?v=10&encoding=json","API",Ui.L("Шлюз","Gateway")),

@@ -65,6 +65,7 @@ internal sealed class SupportLog {
         Add(candidate?ActionKind.Candidate:ActionKind.Probe,(Area)(id+1),
             !r.Ok?Outcome.Failed:!r.Verified?Outcome.Unverified:r.Ms>2500?Outcome.Slow:Outcome.Ok,
             profile,r.Front.Ms,r.Data.Ms,r.Verified?1:0,first:Code(r.Front),second:Code(r.Data));
+        if(r.MediaChecked)Add(ActionKind.Media,Area.YouTube,!r.Verified?Outcome.Unverified:r.Data.Ok?Outcome.Ok:Outcome.Failed,profile,r.Data.Ms,candidate?1:0,second:Code(r.Data));
         if(r.Full)Add(candidate?ActionKind.FullCandidate:ActionKind.FullCheck,Area.Discord,
             !r.Verified?Outcome.Unverified:r.Ok?Outcome.Ok:Outcome.Failed,profile,r.Front.Ms,r.Data.Ms,
             first:Code(r.Front),second:Code(r.Data));

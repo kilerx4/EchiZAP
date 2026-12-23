@@ -68,7 +68,7 @@ jobs:
           $check = Start-Process -FilePath $files[0].FullName -ArgumentList '--check-scope' -WindowStyle Hidden -PassThru
           if (!$check.WaitForExit(60000) -or $check.ExitCode -ne 0) { throw 'Driver filter tests failed' }
           $scope = Get-Content "$env:LOCALAPPDATA\EchiZAP\scope-test.log"
-          if ($scope[-1] -ne 'DONE' -or $scope -notcontains 'OK 309 exact YouTube IP, adjacent Google, DNS failure decisions' -or $scope -notcontains 'OK 798 synthetic IPv4/IPv6 packet decisions' -or $scope -notcontains 'OK 1498 extra DNS, DoH, TLS, QUIC, UDP and direction decisions' -or $scope -notcontains 'OK 210 split handshake and encrypted record decisions' -or $scope -notcontains 'OK 77 exclusions on other adapters') { throw 'Missing scope checks' }
+          if ($scope[-1] -ne 'DONE' -or $scope -notcontains 'OK 8 ISP cache decisions: exact address, neighbor, port and direction' -or $scope -notcontains 'OK 309 exact YouTube IP, adjacent Google, DNS failure decisions' -or $scope -notcontains 'OK 798 synthetic IPv4/IPv6 packet decisions' -or $scope -notcontains 'OK 1498 extra DNS, DoH, TLS, QUIC, UDP and direction decisions' -or $scope -notcontains 'OK 210 split handshake and encrypted record decisions' -or $scope -notcontains 'OK 77 exclusions on other adapters') { throw 'Missing scope checks' }
           $scope
       - name: Publish one verified asset
         shell: pwsh

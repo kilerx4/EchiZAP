@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.8.0 · Windows
+
+[Скачать / Download](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.0/EchiZAP.exe) · [Подробности / Details](releases/v2.8.0.md)
+
+Исправлен пропуск видеосерверов YouTube у провайдеров. Автоподбор учитывает ответ самого видеосервера. Обновлено главное окно. Встроенный портрет показывается целиком по высоте. Пользовательские фото сохраняются.
+
+Windows now includes verified provider-hosted YouTube caches and ranks profiles using media server checks. The redesigned window shows the full-height default portrait and keeps existing custom photos.
+
 ## 2.7.0 · Windows
 
 [Скачать / Download](https://github.com/kilerx4/EchiZAP/releases/download/v2.7.0/EchiZAP.exe) · [Подробности / Details](releases/v2.7.0.md)

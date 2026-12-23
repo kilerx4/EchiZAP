@@ -112,7 +112,7 @@ public partial class Shell {
             Locale.Content=Ui.En?"RU":"EN";Locale.ToolTip=Ui.En?"Русский":"English";
             UiLabel0.Text=Ui.L("последняя проверка","last checked");
             UiLabel1.Text=Ui.L("Сервисы","Services");
-            UiLabel2.Text=Ui.L("Время нового подключения · до трёх адресов","New connection times · up to three endpoints");
+            UiLabel2.Text=Ui.L("Время ответа за 18 проверок","Response time over 18 checks");
             UiLabel3.Text=Ui.L("События","Events");
             UiLabel4.Text=Ui.L("За этот сеанс","Current session");
             UiLabel5.Text=Ui.L("Закрытие окна сворачивает программу в трей","Closing this window minimizes to the system tray");

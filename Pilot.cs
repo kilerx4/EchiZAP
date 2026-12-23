@@ -18,6 +18,9 @@ public partial class Shell{
     internal string TgMedia=>mediaText+(tg==null?"":Ui.L($"   ·   Резерв использован {tg.Hits} раз",$"   ·   Warm connections used {tg.Hits} times"));
     internal int TelegramPriority(int group)=>tg?.Preferred(dc[group-3])??-1;
     internal string WireLabel=>wire?.Name??Ui.L("Нет сети","No network");
+    // Page-only results must not teach the persistent media ranking.
+    Ranking pageOnly=new();
+    Ranking VideoRanking=>wire?.Video==null?pageOnly:book.Sets[1];
     bool scouting;
     DateTime nextRace,nextTg,voiceStarted,voiceFreeze;
     long mediaLast,rateAt;
@@ -36,7 +39,7 @@ public partial class Shell{
         Array.Clear(fails);
         for(int i=0;i<2;i++)cards[i].Rule.Profile=book.Sets[i].Winner;
         sessionVoice=voicePicked=book.VoiceIndex;
-        nextRace=nextTg=DateTime.MinValue;mediaTest=0;voiceStarted=default;
+        pageOnly=new();nextRace=nextTg=DateTime.MinValue;mediaTest=0;voiceStarted=default;
         rateText="";mediaLast=0;rateAt=Environment.TickCount64;
         raceText=Ui.L("Новая проверка сети   ·   ","Network check   ·   ")+w.Name;
         Apply();
@@ -92,7 +95,7 @@ public partial class Shell{
         var c=cards[i];var r=c.Rule;
         if(r.Mode!=0 || c.Last==null)return false;
         int old=r.Profile;
-        var ranking=book.Sets[i];
+        var ranking=i==1?VideoRanking:book.Sets[i];
         if(i==0&&voice.Fresh&&!emergency&&fails[i]<3&&ranking.DiscordStats(old,Ranking.Now).Streak<2)return false;
         int target=i==0?ranking.SelectDiscord(old,emergency||fails[i]>=3,Ranking.Now):ranking.Select(old,emergency||fails[i]>=3);
         if(target==old)return false;
@@ -120,7 +123,7 @@ public partial class Shell{
                     var full=await FullDownload(w,candidate,true);
                     return full==null?null:(s,candidate,full);
                 }
-                int id=book.Sets[s].Candidate(rule.Profile);
+                int id=VideoRanking.Candidate(rule.Profile);
                 return (s,id,await Probes.Matched(s,w,id,false));
             }
             var tests=new[]{Check(0),Check(1)};
@@ -133,14 +136,15 @@ public partial class Shell{
             foreach(var item in res){
                 if(!item.HasValue)continue;
                 var (s,id,r)=item.Value;
+                if(s==1&&w.Video!=wire?.Video)continue;
                 Log.Probe(s,id+1,r,true);
                 if(r.RateLimited){rateLimit=true;continue;}
                 var b=book.Sets[s];
-                if(s==0)b.RecordDiscord(id,r,false);else b.Add(id,r.Verified?r.Ms:-2,false);
+                if(s==0)b.RecordDiscord(id,r,false);else VideoRanking.Add(id,r.Verified?r.Ms:-2,false);
                 if(!busy && !dcLaunching && !pending && cards[s].Rule.Mode==0)Choose(s);
             }
-            var counts=book.Sets.Take(2).Select(b=>b.ConfirmedCount).ToArray();
-            bool exploring=cards[1].Rule.Mode==0 && counts[1]<32 && book.Sets[1].Samples.Select(x=>x.Id).Distinct().Count()<32;
+            var counts=new[]{book.Sets[0].ConfirmedCount,book.Sets[1].ConfirmedCount};
+            bool exploring=cards[1].Rule.Mode==0 && VideoRanking.ConfirmedCount<32 && VideoRanking.Samples.Select(x=>x.Id).Distinct().Count()<32;
             raceText=Ui.L($"Проверено   ·   Discord {counts[0]}/32     YouTube {counts[1]}/32     UDP {book.Sets[2].Table(9).Count(r=>r.Count>0)}/9",$"Verified   ·   Discord {counts[0]}/32     YouTube {counts[1]}/32     UDP {book.Sets[2].Table(9).Count(r=>r.Count>0)}/9");
             nextRace=DateTime.Now.AddSeconds(rateLimit?180:(exploring?8:45)*(prefs.Quiet?3:1));
             Backup();Paint();

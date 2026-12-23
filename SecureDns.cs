@@ -164,6 +164,7 @@ internal sealed class DnsPool:IDisposable {
 
 internal static class SecureDns {
     static volatile DnsPool? pool;
+    internal static bool Protected=>pool!=null;
     internal static string Status=>pool?.Status??Ui.L("DNS Windows","Windows DNS");
     internal static void Configure(bool enabled){
         var old=Interlocked.Exchange(ref pool,enabled?new DnsPool():null);

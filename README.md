@@ -8,9 +8,13 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.7.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Same features as the Apple Silicon build |
+
+## YouTube stuck at 0:00 on Windows
+
+Use **Auto** and leave **Secure DNS for EchiZAP only** enabled. Start EchiZAP before opening the video. The new ranking starts with profile 6. If the page loads but the player stays at 0:00, click **Check** and look at the YouTube row. **Site only** means the video server has not been detected. After **Video server reachable** appears, retry the video. Existing connections may still be stalled. If the problem persists, use **Save logs**. EchiZAP does not read video URLs or change browser or Windows settings.
 
 ## Discord auto selection on Windows
 
@@ -33,6 +37,8 @@ This button supports the standard Discord Desktop installation. Only the new Dis
 When EchiZAP detects a VPN route, including a split tunnel, it pauses Zapret2 and the local Telegram relay. It resumes after at least eight seconds of stable direct routing. If Telegram uses the EchiZAP proxy, disable it in Telegram while using your VPN.
 
 ## Change your photo
+
+Windows 2.8.0 shows the entire default portrait vertically in the circle. An existing photo keeps the original crop and zoom. Updating does not rewrite the saved picture.
 
 Click the round portrait in the main window, then **Choose photo…**. Select a JPG or PNG up to 25 MB, 40 megapixels and 16,384 pixels per side. Drag to position, use the slider or scroll to zoom, then click **Save**. **Cancel** discards your edits. Choose **Restore Echidna → Save** to return to the original.
 
@@ -74,7 +80,7 @@ Failed requests retry with other encrypted resolvers. If none are available, new
 
 ### Which traffic is handled?
 
-From Windows 2.3.1, YouTube matches at most 96 exact addresses. The app resolves 17 fixed YouTube hostnames with the selected resolver and reads only live address data for those names and googlevideo.com subdomains from the Windows cache. The in-memory list refreshes about once a minute. Only validated addresses from supported networks are eligible. On an empty list YouTube processing pauses. The filter can reload when addresses change. A browser using different DNS or an unseen video edge may connect directly. The shared IP limitation below still applies.
+Windows keeps at most 96 exact YouTube addresses in memory. EchiZAP refreshes 17 fixed names roughly once a minute and samples live YouTube entries from the Windows DNS cache about every four seconds while active. Google network checks still apply to normal answers. For a provider-hosted video cache outside those networks, a public IPv4 address must match both a narrowly formatted Googlevideo server name in the Windows cache and the app’s encrypted DNS answer. Turning Secure DNS off also turns off that exception. No provider subnets are added. An empty list pauses YouTube processing. The filter can reload as the list changes. Browser-only DNS and newly assigned addresses may be missed.
 
 The Windows driver first checks the selected Ethernet or Wi-Fi interface, enabled services’ networks, direction, ports and packet types. Other interfaces, including a separate Happ tunnel, are excluded. If the physical adapter disappears, filtering stops. Incoming downloads, ordinary ACKs, DNS ports, standard encrypted TLS record headers and generic STUN stay out. Discord voice setup uses a separate discovery signature. Switching a service off removes its network and engine rules. Changing a strategy keeps the engine running.
 
@@ -86,7 +92,7 @@ To inspect the boundary, run **EchiZAP.exe --check-sites** on Windows. The comma
 
 **Rankings and history** shows the last 24 hours. The engine can test 32 HTTPS profiles per service and track nine Discord UDP profiles during actual calls. Checks use separate sockets. Unconfirmed probes stay out of scoring. Auto weighs recent latency, failures, variability and sample count. Manual HTTPS choices remain fixed.
 
-The displayed time uses the slowest new connection, including TLS and the service response. For a full Discord check, Download includes the page, main script and API. ACK includes the WebSocket handshake and the heartbeat exchange. YouTube checks its 204 endpoint, API host and Googlevideo. The card shows the slower of the first two alongside the CDN result. It also indicates a recent Googlevideo handshake without measuring incoming downloads. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples seven Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter and the selected app resolver.
+The displayed time uses the slowest new connection, including TLS and the service response. For a full Discord check, Download includes the page, main script and API. ACK includes the WebSocket handshake and the heartbeat exchange. YouTube checks its 204 endpoint, API host and Googlevideo. The card shows the slower of the first two alongside the CDN result. Until a media address is known, the app checks the redirector and shows Site only. Only measurements including a media node contribute to the persistent YouTube ranking. These checks cannot prove voice playback or sustained video throughput. Voice feedback depends on available Discord statistics. The VPN indicator samples seven Windows IPv4 routes and may miss per-app proxies. Service probes use a physical IPv4 adapter and the selected app resolver.
 
 Switches apply to new connections. Working connections keep their previous route. Network outages, a process restart or a broken stream can still require reconnection.
 

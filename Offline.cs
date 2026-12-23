@@ -43,6 +43,19 @@ internal static class Offline {
             Check(Engine.Build(new[]{0,0,0},0)==""&&CaptureScope.Filter(new[]{0,0,0},-1)=="false","no physical adapter means no traffic");
             var outsiders=new[]{"127.0.0.1","0.0.0.0","192.168.3.1","::1","::ffff:142.251.155.17","2a00:1450::1%12","8.8.8.8","176.114.124.24"};
             Check(CaptureScope.Video(outsiders.Select(IPAddress.Parse))=="false","untrusted DNS answers cannot add driver addresses");
+            const string testHost="rr2---sn-1234-ab.googlevideo.com";
+            var edgeIp=IPAddress.Parse("93.184.216.34");
+            var edge=VideoNode.Verify(testHost,edgeIp,[edgeIp]);
+            Check(edge!=null&&CaptureScope.Video([],[edge!])=="(remoteAddr==93.184.216.34)","ISP cache requires an exact IP");
+            var newIp=IPAddress.Parse("93.184.216.35");
+            var newer=VideoNode.Verify("rr3---sn-1234-ab.googlevideo.com",newIp,[newIp])!;
+            Check(VideoEndpoints.Pick([edge!,newer],edge,[(testHost,edgeIp)])==newer&&
+                VideoEndpoints.Pick([edge!,newer],newer,[(testHost,edgeIp),(newer.Host,newIp)])==newer&&
+                VideoEndpoints.Pick([],newer,[])==null,"new media node wins and survives DNS reordering until expiry");
+            Check(VideoNode.Verify(testHost,edgeIp,[])==null&&VideoNode.Verify(testHost,edgeIp,[IPAddress.Parse("93.184.216.35")])==null,"no ISP admission on missing or conflicting encrypted DNS");
+            Check(new[]{"googlevideo.com","redirector.googlevideo.com","rr2---sn-1234-ab.googlevideo.com.example.org","r2---sn-1234-ab.example.com","rr2---sn-1234-ab.googlevideo.com\n","rr1---sn-@.googlevideo.com"}.All(h=>VideoNode.Verify(h,edgeIp,[edgeIp])==null),"reject unrelated or malformed video hosts");
+            Check(new[]{"127.0.0.1","169.254.1.1","10.0.0.1","192.168.3.1","::1","224.0.0.1","100.65.1.2","::ffff:127.0.0.1"}.Select(IPAddress.Parse).All(ip=>VideoNode.Verify(testHost,ip,[ip])==null),"private and non-public video endpoints excluded");
+            Check(VideoNode.Verify(testHost,IPAddress.Parse("142.251.155.17"),[])!=null,"Google media target on standard DNS");
             Check(CaptureScope.Filter(new[]{-1,0,-1},7)=="false","YouTube DNS failure never opens ranges");
             Check(CaptureScope.Video(new[]{"142.251.155.17","2a00:1450:4001::1","142.251.155.17"}.Reverse().Select(IPAddress.Parse))==CaptureScope.Samples,"stable DNS order and duplicate removal");
             Check(CaptureScope.Video(Enumerable.Range(1,150).Select(i=>IPAddress.Parse("142.251.155."+i))).Split("remoteAddr==").Length-1==CaptureScope.Limit,"bounded address list");
@@ -95,12 +108,19 @@ internal static class Offline {
             var legacyFile=Path.GetTempFileName();
             try{
                 var oldBook=new Journal{DiscordProbeVersion=1};oldBook.Sets[0].Winner=17;oldBook.Sets[0].Add(17,300,true);
-                oldBook.Sets[1].Winner=12;oldBook.YouTubeProbeVersion=1;oldBook.VoiceIndex=4;
+                oldBook.Sets[1].Winner=12;oldBook.YouTubeProbeVersion=2;oldBook.VoiceIndex=4;
                 File.WriteAllText(legacyFile,System.Text.Json.JsonSerializer.Serialize(oldBook));
                 var freshBook=Journal.Read(legacyFile);
                 Check(freshBook.Sets[0].Winner==22&&freshBook.Sets[0].Samples.Count==0&&freshBook.Sets[1].Winner==12&&freshBook.VoiceIndex==4,"Discord short-only rankings retired independently");
                 freshBook.Sets[0].Add(22,1200,true);freshBook.Save(legacyFile);
                 var restored=Journal.Read(legacyFile);
+                restored.YouTubeProbeVersion=1;restored.Sets[1].Add(12,77,true);
+                restored.History.Add(new Tick(Ranking.Now,1,77,true));
+                File.WriteAllText(legacyFile,System.Text.Json.JsonSerializer.Serialize(restored));
+                var migrated=Journal.Read(legacyFile);
+                Check(migrated.YouTubeProbeVersion==2&&migrated.Sets[1].Samples.Count==0&&migrated.History.Count==0&&migrated.Sets[0].Samples.Count==1&&migrated.VoiceIndex==4,"YouTube redirector-only results retired independently");
+                migrated.Sets[1].Add(5,290,true);migrated.Save(legacyFile);
+                Check(Journal.Read(legacyFile).Sets[1].Samples.Count==1,"media ranking survives restart");
                 Check(restored.DiscordProbeVersion==2&&restored.Sets[0].Samples.Count==1,"Discord full history survives restart");
             }finally{File.Delete(legacyFile);}
             var late=new Sample(0);

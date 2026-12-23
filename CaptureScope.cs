@@ -46,8 +46,9 @@ internal static class CaptureScope {
         (ip.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetworkV6||ip.ScopeId==0) &&
         guard.Any(net=>net.Contains(ip));
     internal const int Limit=96;
-    internal static string Video(IEnumerable<IPAddress> ips){
-        var terms=ips.Where(IsGoogle).Distinct().Take(Limit)
+    internal static string Video(IEnumerable<IPAddress> ips,IEnumerable<VideoNode>? media=null){
+        // Only validated Googlevideo pairs may contribute an ISP cache address.
+        var terms=(media??[]).Select(x=>x.Address).Concat(ips.Where(IsGoogle)).Distinct().Take(Limit)
             .Select(ip=>"remoteAddr=="+ip).Order(StringComparer.Ordinal).ToArray();
         return terms.Length==0?"false":"("+string.Join(" or ",terms)+")";
     }
