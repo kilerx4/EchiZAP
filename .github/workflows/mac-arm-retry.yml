@@ -1,0 +1,88 @@
+name: Retry Apple Silicon on macOS 15
+on:
+  push:
+    branches: [main]
+    paths: [".github/mac-arm-retry"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 14
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      sha: ${{ steps.check.outputs.sha }}
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a successful Intel job on the exact release tag
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read -r tag run < .github/mac-arm-retry
+          [[ "$tag" =~ ^mac-v[0-9]+\.[0-9]+\.[0-9]+$ && "$run" =~ ^[0-9]+$ ]]
+          git checkout --detach "refs/tags/$tag"
+          sha=$(git rev-parse HEAD)
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$run"
+          gh api "$api" | jq -e --arg sha "$sha" --arg tag "$tag" '.head_sha == $sha and .head_branch == $tag and .event == "push" and .path == ".github/workflows/mac.yml"'
+          gh api "$api/jobs" | jq -e 'any(.jobs[]; .conclusion == "success" and (.name | contains("osx-x64")))'
+          [[ "$(plutil -extract CFBundleShortVersionString raw -o - Mac/Info.plist)" == "${tag#mac-v}" ]]
+          printf 'tag=%s\nsha=%s\nrun=%s\n' "$tag" "$sha" "$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: "8.0.425"
+      - name: Build and verify natively
+        run: |
+          test "$(uname -m)" = arm64
+          bash Mac/package.sh osx-arm64
+          test -s dist/osx-arm64-ui.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: osx-arm64
+          path: dist/EchiZAP-osx-arm64.dmg
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: osx-x64
+          run-id: ${{ needs.verify.outputs.run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: osx-arm64
+      - name: Publish only the two natively tested images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then exit 0; fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$(git rev-parse HEAD)"
+          cp "releases/$TAG.md" notes.txt
+          printf '\n## SHA-256\n\n' >> notes.txt
+          for image in EchiZAP-osx-{arm64,x64}.dmg; do
+            test -s "$image"
+            hash=$(sha256sum "$image" | awk '{print toupper($1)}')
+            printf -- '- **%s** — `%s`\n' "$image" "$hash" >> notes.txt
+          done
+          gh release create "$TAG" EchiZAP-osx-{arm64,x64}.dmg --latest=false --verify-tag --title "EchiZAP for macOS ${TAG#mac-}" --notes-file notes.txt
