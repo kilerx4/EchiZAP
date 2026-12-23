@@ -9,6 +9,11 @@ using static EchiZAP.Ui;
 namespace EchiZAP;
 public partial class Shell{
     Options prefs=Options.Read();
+    Antigravity? gravity;
+    void StopAntigravity(){
+        gravity?.Dispose();
+        gravity=null;
+    }
     bool diagnosing;
     string lastReport="";
     void Preferences(object sender,RoutedEventArgs args){
@@ -33,6 +38,43 @@ public partial class Shell{
             body.Children.Add(box);return box;
         }
         Text(L("Настройки","Settings"),23,"#F7F1FF").FontWeight=FontWeights.SemiBold;
+        Text("Antigravity   ·   "+L("Эксперимент","Experimental"),17,"#D7BEFF").FontWeight=FontWeights.SemiBold;
+        Text(L("Полностью закройте Antigravity. Запуск на один сеанс через Ethernet или Wi-Fi напрямую, в обход VPN. Google увидит адрес провайдера. Регион аккаунта не меняется. Ответ Gemini не подтверждён.",
+            "Quit Antigravity first. This session uses Ethernet or Wi-Fi directly, bypassing VPN. Google sees your ISP address. Account region stays unchanged. Gemini replies are unverified."));
+        var launch=new Button{HorizontalAlignment=HorizontalAlignment.Left};
+        body.Children.Add(launch);
+        var gravityStatus=Text("",13,"#B1EBD3");
+        string? hint=null;
+        void PaintGravity(){
+            bool active=gravity?.Active==true;
+            launch.IsEnabled=!preview&&running&&!shutting;
+            launch.Content=active?L("Остановить прокси","Stop proxy"):L("Запустить Antigravity","Launch Antigravity");
+            if(!active&&gravity!=null){
+                StopAntigravity();
+                hint=L("Сеанс завершён. Если приложение осталось открытым, перезапустите его.","Session ended. Restart the app if it is still open.");
+            }
+            gravityStatus.Text=active?
+                L($"Ответы TLS {gravity!.Replies}   ·   ошибки и отклонения {gravity.Failures}",$"TLS replies {gravity!.Replies}   ·   errors and rejections {gravity.Failures}"):
+                !running?L("Сначала запустите EchiZAP.","Start EchiZAP first."):hint??L("Выключено. После остановки прокси перезапустите Antigravity.","Off. Restart Antigravity after stopping the proxy.");
+        }
+        launch.Click+=(_,_)=>{
+            if(preview||!running||shutting)return;
+            if(gravity?.Active==true){
+                StopAntigravity();
+                hint=L("Прокси выключен. Перезапустите Antigravity обычным способом.","Proxy stopped. Restart Antigravity normally.");
+            }else{
+                hint=null;
+                StopAntigravity();
+                try{gravity=Antigravity.Start();}
+                catch(FileNotFoundException){hint=L("Не найден файл %LocalAppData%\\Programs\\Antigravity\\Antigravity.exe","Missing %LocalAppData%\\Programs\\Antigravity\\Antigravity.exe");}
+                catch(InvalidOperationException){hint=L("Сначала полностью закройте Antigravity.","Quit Antigravity completely first.");}
+                catch(UnauthorizedAccessException){hint=L("Windows не предоставила обычные права. Запуск отменён.","Windows denied a standard user session. Launch cancelled.");}
+                catch{hint=L("Не удалось запустить Antigravity с локальным прокси.","Could not launch Antigravity with the local proxy.");}
+            }
+            PaintGravity();
+        };
+        PaintGravity();
+        Text(L("Основные","General"),17,"#D7BEFF").FontWeight=FontWeights.SemiBold;
         bool started=false,canStart=true;
         try{started=Startup.Enabled();}catch{canStart=false;}
         var automatic=Option(L("Запускать при входе в Windows","Start at Windows sign-in"),started);
@@ -71,7 +113,7 @@ public partial class Shell{
                 L($"В ленте {pool.Found}  ·  работают {pool.Working} из {pool.Saved} сохранённых",$"Found {pool.Found}  ·  {pool.Working} working of {pool.Saved} saved");
         }
         var tick=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-        tick.Tick+=(_,_)=>{PaintPool();PaintDns();};dialog.Closed+=(_,_)=>tick.Stop();
+        tick.Tick+=(_,_)=>{PaintPool();PaintDns();PaintGravity();};dialog.Closed+=(_,_)=>tick.Stop();
         dialog.Loaded+=(_,_)=>{if(!preview)tick.Start();};PaintPool();
         refresh.Click+=async (_,_)=>{
             if(tg?.Pool is not {} pool)return;

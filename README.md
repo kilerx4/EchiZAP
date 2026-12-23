@@ -8,9 +8,17 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.4.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.5.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.4.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.4.0) | Same features as the Apple Silicon build |
+
+## Antigravity for Windows · Experimental
+
+Off by default. Exit Antigravity completely. In EchiZAP, open **Settings → Launch Antigravity**. This starts one session of the standard per-user installation (`%LocalAppData%\Programs\Antigravity`). Keep EchiZAP running. When finished, quit Antigravity or click **Stop proxy** and restart Antigravity normally. Pausing, updating or exiting EchiZAP also ends the relay.
+
+Only the launched app receives the proxy settings. The local relay accepts HTTPS CONNECT from the installed app and its language server for [listed names](Antigravity.cs). Other destinations requested through the relay may fail. Connections through it use Ethernet or Wi-Fi directly, **outside your VPN**. Google can see your ISP address. A separate sign-in browser or components that ignore proxy settings may use a different route. System settings stay unchanged.
+
+**TLS replies** count server handshakes. They do not prove sign-in, regional eligibility or a Gemini reply. The prototype reached Google but the account was refused by region. This feature does not change your account country. EchiZAP will cancel the launch if a limited user context is unavailable.
 
 ## In-app updates
 

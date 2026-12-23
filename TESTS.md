@@ -2,6 +2,16 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.5.0 · Windows · Antigravity
+
+- `--offline` checks exact CONNECT targets, installed paths, Windows TCP owner matching, rejection of foreign processes and domains, a mismatched TLS name, a bidirectional TLS exchange with a local fixture, counters and shutdown.
+- The local fixture has no Google credentials or external endpoints. Passing this test does not establish access to a model. A separate local Windows launcher test checked that a non-admin child received the proxy while its parent remained unchanged.
+- Manual acceptance still requires an eligible account, an actual model reply, then closing Antigravity and verifying a normal launch. Do not share sign-in links or tokens in bug reports.
+
+## 2.4.0 · macOS · Alternate addresses
+
+- The offline suite includes a stalled first address, duplicate removal, cancellation of the losing connection, mixed public/private responses and all ten TLS plans. Native jobs check each bundle, UI and disk image.
+
 ## 2.4.1 · Windows · Numbered downloads
 
 - The offline suite checks exact process selection for a numbered download, rejects extra process names and option injection, verifies the profile count with 32 unconfirmed attempts and checks the exported stage counters.

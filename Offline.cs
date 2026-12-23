@@ -29,6 +29,7 @@ internal static class Offline {
             SupportTests.Run(Check);
             await UpdateTests.Run(Check);
             await DnsTests.Run(Check);
+            await AntigravityTests.Run(Check);
             var duplicate=Engine.BuildFor(new[]{0,0,-1},7,CaptureScope.Samples,"EchiZAP (1).exe");
             Check(duplicate.Contains("--applist=probe:\"EchiZAP (1).exe\" ")&&!duplicate.Contains("probe:EchiZAP.exe"),"duplicate download uses actual name only");
             Check(new[]{"chrome.exe","EchiZAP*,.exe","EchiZAP,chrome.exe","@app.exe","EchiZAP --debug.exe","EchiZAP.exe\n","echizap\".exe"}.All(x=>Engine.ProbeName(x)==null),"no wildcard, arbitrary process or argument injection");

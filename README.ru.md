@@ -1,6 +1,14 @@
 # EchiZAP
 
-[Что нового](CHANGELOG.md) · [English](README.md) · [Windows](https://github.com/kilerx4/EchiZAP/releases/download/v2.4.1/EchiZAP.exe) · [macOS](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.4.0) · [Проверки](TESTS.md) · Владелец **avgrain**
+[Что нового](CHANGELOG.md) · [English](README.md) · [Windows](https://github.com/kilerx4/EchiZAP/releases/download/v2.5.0/EchiZAP.exe) · [macOS](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.4.0) · [Проверки](TESTS.md) · Владелец **avgrain**
+
+## Antigravity для Windows · Эксперимент
+
+По умолчанию выключено. Полностью закройте Antigravity. В EchiZAP откройте **Настройки → Запустить Antigravity**. Поддерживается установка в `%LocalAppData%\Programs\Antigravity`. Кнопка сразу запускает один сеанс. Сохранять настройки не нужно. Чтобы завершить сеанс, закройте Antigravity или нажмите **Остановить прокси** и перезапустите Antigravity обычным способом. Пауза, обновление и выход из EchiZAP тоже отключают прокси.
+
+Параметры передаются только запускаемому приложению. Локальный прокси принимает HTTPS CONNECT от установленного приложения и его языкового сервера к [адресам из списка](Antigravity.cs). Другие сайты через него могут не открыться. Соединения через прокси идут по Ethernet или Wi-Fi **в обход VPN**. Google увидит IP провайдера. Внешний браузер входа и компоненты, которые игнорируют настройки прокси, могут идти другим маршрутом. Системные параметры не меняются.
+
+**Ответы TLS** показывают начало защищённого соединения. По ним нельзя судить об успешном входе или ответе Gemini. В прототипе Google ответил, но отклонил аккаунт по региону. Функция не меняет страну аккаунта. Если Windows не предоставит обычные права пользователя, запуск отменится.
 
 ## Обновление из приложения
 

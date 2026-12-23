@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.5.0 · Windows
+
+[Описание и загрузка / Release notes and download](releases/v2.5.0.md)
+
+В настройках появился экспериментальный запуск Antigravity на один сеанс напрямую через провайдера. Выключен по умолчанию. Доступ к Gemini не подтверждён.
+
+Settings now offers an experimental, one-session Antigravity launcher using your ISP connection. Off by default. Gemini access is unverified.
+
 ## 2.4.0 · macOS
 
 [Описание и загрузка / Release notes and download](releases/mac-v2.4.0.md)

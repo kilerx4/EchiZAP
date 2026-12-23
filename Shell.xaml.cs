@@ -133,7 +133,7 @@ public partial class Shell:Window{
         Closing+=(_,e)=>{if(!quitting){e.Cancel=true;Hide();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};
         if(!preview)System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=AddressChanged;
-        Closed+=(_,_)=>{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;timer.Stop();updates.Dispose();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
+        Closed+=(_,_)=>{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;timer.Stop();updates.Dispose();StopAntigravity();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
         timer.Tick+=(_,_)=>{if(!preview)updates.Tick();ReadVpn();Step();};
         Loaded+=async (_,_)=>{
             if(!preview){
@@ -189,7 +189,7 @@ public partial class Shell:Window{
     }
     void Toggle(){
         if(!ready||shutting)return;generation++;nextRace=default;
-        running=!running;Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
+        running=!running;if(!running)StopAntigravity();Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
         foreach(var c in cards){c.Clear();}
         Event(running?Ui.L("Возобновляем работу.","Resuming."):Ui.L("Модуль остановлен пользователем.","Stopped by user."));
         Step();
@@ -236,7 +236,7 @@ public partial class Shell:Window{
     void Problem(Exception e){
         generation++;
         Log.Add(ActionKind.Fault,Area.Engine,SupportLog.Error(e));
-        error=e.Message;running=false;pending=false;
+        error=e.Message;StopAntigravity();running=false;pending=false;
         StopTelegram();try{engine.Stop();}catch{}
         string s=error.Length>340?error[^340..]:error;
         Event(s,Card.Red);Notify(Ui.L("Ошибка запуска. Откройте EchiZAP.","Startup error. Open EchiZAP."));Paint();
