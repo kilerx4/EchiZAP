@@ -95,7 +95,10 @@
   <Border BorderBrush="#343640" BorderThickness="0,1,0,0"><StackPanel x:Name="Cards"/></Border>
   <Grid Margin="0,12,0,12">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <Button x:Name="DcLaunch" Grid.Column="1" Margin="4,0,8,0" Padding="12,7" FontSize="13" Background="#2B2D36" Content="Запустить Discord" Click="LaunchDiscord"/>
+   <StackPanel Grid.Column="1" Orientation="Horizontal">
+   <Button x:Name="YtLaunch" Content="Открыть YouTube" FontSize="13" Padding="10,7" Margin="4,0,4,0" Click="LaunchYouTube"/>
+   <Button x:Name="YtPlayer" Content="По ссылке" FontSize="13" Padding="10,7" Margin="0,0,4,0" Click="LaunchVideo"/>
+   <Button x:Name="DcLaunch" Grid.Column="1" Margin="4,0,8,0" Padding="12,7" FontSize="13" Background="#2B2D36" Content="Запустить Discord" Click="LaunchDiscord"/></StackPanel>
    <TextBlock TextTrimming="CharacterEllipsis" Name="Race" Text="Готовим рейтинг" FontSize="13" Foreground="#C4CAD6"/>
    <Button Grid.Column="2" HorizontalAlignment="Right" FontSize="13" x:Name="OpenRank" Content="Рейтинг и история  →" Click="Details" Padding="14,7"/>
   </Grid>

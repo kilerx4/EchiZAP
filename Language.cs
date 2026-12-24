@@ -82,7 +82,7 @@ public partial class Shell {
             checkedAt=next=nextRace=nextVideo=default;
             foreach(var c in cards)c.Clear();
             if(VpnHold){
-                launchLife?.Cancel();engine.Stop();StopTelegram();
+                youtube?.Disconnect();launchLife?.Cancel();StopTrace();engine.Stop();StopTelegram();
                 raceText=Ui.L("Проверки приостановлены","Checks paused");
                 Event(Ui.L("Маршрут VPN. Zapret2 и локальный прокси Telegram на паузе.","VPN route detected. Zapret2 and the local Telegram relay are paused."));
             }else{

@@ -65,7 +65,7 @@ internal class Card{
     }
     public void Clear(){Last=lastDownload=null;history.Clear();graph.Children.Clear();}
     public bool Healthy=>!Incomplete&&Last is {Ok:true,Ms:<=2500};
-    public void Paint(bool on,Voice v,TelegramBridge? tg=null,string yt="",int voice=0,bool paused=false){
+    public void Paint(bool on,Voice v,TelegramBridge? tg=null,string yt="",int voice=0,bool paused=false,int flow=0){
         bool enable=Rule.Effective>=0&&on;
         string state=Ui.L("Проверка","Checking"),color=Gray;
         if(!enable){state=paused&&Rule.Effective>=0?Ui.L("На паузе","Paused"):Ui.L("Выключено","Off");}
@@ -93,10 +93,13 @@ internal class Card{
             color=Amber;
         }
         if(index==0&&enable&&v.Launching){state=v.LaunchStalled?Ui.L("Долгий запуск","Slow start"):Ui.L("Запуск","Starting");color=Amber;}
+        if(index==1&&enable&&flow<0){state=Ui.L("Сбой передачи","Transfer issue");color=Amber;}
         status.Text=state;status.Foreground=dot.Fill=B(color);
         detail.Text=enable?(Incomplete&&Last is {Ok:true}?lastDownload:Last)?.Detail??Ui.L("Ожидание ответа","Waiting for response"):Ui.L("Правила не применяются","Rules inactive");
         detail.ToolTip=(index==0&&enable?Ui.L("Последняя полная проверка · ","Last full check · ")+(lastDownload?.Detail??"—"):Ui.L("Время нового подключения по самому медленному адресу.","New connection time for the slowest endpoint."))+"\n"+detail.Text;
-        sub.Text=enable?index switch{0=>v.Status+"   ·   UDP "+(voice+1),1=>Last switch{
+        sub.Text=enable?index switch{0=>v.Status+"   ·   UDP "+(voice+1),1 when flow<0=>Ui.L("Окно YouTube · сбои видеосервера","YouTube window · media server errors"),
+            1 when flow>0=>Ui.L("Окно YouTube · идут данные","YouTube window · receiving data"),
+            1=>Last switch{
             {MediaChecked:false}=>Ui.L("Ждём адрес видеосервера","Waiting for a video server address"),
             {MediaChecked:true,Data.Ok:true}=>Ui.L("Зависло на 0:00? Обновите вкладку","Stuck at 0:00? Reload the tab"),
             {MediaChecked:true,Data.Ok:false}=>Rule.Mode==0?Ui.L("Проверяем другие профили","Testing other profiles"):Ui.L("Попробуйте режим «Авто»","Try Auto mode"),

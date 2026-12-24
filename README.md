@@ -8,9 +8,19 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.0/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Same features as the Apple Silicon build |
+
+## 2.8.1 · Windows
+
+In **Auto**, EchiZAP handles YouTube media servers separately from page requests in regular tabs. The initial media profile is 28. Reopen the video after starting EchiZAP. If playback stays at 0:00, try **Play link** in a separate Yandex Browser window. Some videos disallow embedding.
+
+EchiZAP looks for Googlevideo hostnames in the default Yandex profile’s network cache. It does not need history or cookies. Connection diagnostics record the profile and transport without the video URL.
+
+If Discord voice works but a stream reports no route, Auto can switch UDP profiles for the next attempt after the engine confirms it processed the discovery request. Manual choices are preserved.
+
+The Windows build passed 186 offline checks and packet filter tests. In a separate signed-out Yandex player, three videos each advanced for 100 seconds at a reported 1080p. Regular-tab playback and live Discord stream recovery without a VPN still need confirmation.
 
 ## YouTube stuck at 0:00 on Windows
 

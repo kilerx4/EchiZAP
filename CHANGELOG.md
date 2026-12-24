@@ -2,9 +2,13 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.8.1 · Windows
+
+[2.8.1 · RU / EN](releases/v2.8.1.md) — Discord UDP, YouTube, Yandex Browser.
+
 ## 2.8.0 · Windows
 
-[Скачать / Download](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.0/EchiZAP.exe) · [Подробности / Details](releases/v2.8.0.md)
+[Скачать / Download](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.1/EchiZAP.exe) · [Подробности / Details](releases/v2.8.0.md)
 
 Исправлен пропуск видеосерверов YouTube у провайдеров. Автоподбор учитывает ответ самого видеосервера. Обновлено главное окно. Встроенный портрет показывается целиком по высоте. Пользовательские фото сохраняются.
 

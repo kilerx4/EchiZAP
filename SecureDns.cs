@@ -147,6 +147,16 @@ internal sealed class DnsPool:IDisposable {
             throw new IOException("DoH unavailable");
         }finally{lock(gate)pending.Remove(key);}
     }
+    internal async Task<IPAddress[]> VideoHint(string host,CancellationToken ct){
+        async Task<IPAddress[]> Read(Server s){
+            using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct,life.Token);
+            stop.CancelAfter(1700);
+            try{return (await s.Query(host,1,stop.Token).ConfigureAwait(false)).Ips;}
+            catch{return [];}
+        }
+        var groups=await Task.WhenAll(servers.Where(s=>s.Name is "Cloudflare" or "Quad9").Select(Read)).ConfigureAwait(false);
+        return groups.SelectMany(x=>x).Distinct().Where(ip=>CaptureScope.IsGoogle(ip)||groups.Count(g=>g.Contains(ip))>=2).ToArray();
+    }
     internal Task<IPAddress[]> Lookup(string host,int type,CancellationToken ct){
         ct.ThrowIfCancellationRequested();
         var key=(host,type);
@@ -166,6 +176,8 @@ internal static class SecureDns {
     static volatile DnsPool? pool;
     internal static bool Protected=>pool!=null;
     internal static string Status=>pool?.Status??Ui.L("DNS Windows","Windows DNS");
+    internal static Task<IPAddress[]> VideoHint(string host,CancellationToken ct)=>
+        pool?.VideoHint(host,ct)??Task.FromResult(Array.Empty<IPAddress>());
     internal static void Configure(bool enabled){
         var old=Interlocked.Exchange(ref pool,enabled?new DnsPool():null);
         old?.Dispose();

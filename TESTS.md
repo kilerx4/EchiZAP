@@ -2,6 +2,12 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.8.1 · Windows
+
+The Windows build passed 186 offline checks and packet filter tests. In a separate signed-out Yandex player, three videos each advanced for 100 seconds at a reported 1080p. Regular-tab playback and live Discord stream recovery without a VPN still need confirmation.
+
+Пройдено 186 автономных проверок и тесты сетевых фильтров. В отдельном плеере Яндекса без входа три ролика прошли по 100 секунд с качеством 1080p по данным плеера. Обычные вкладки и восстановление трансляции Discord без VPN ещё требуют проверки.
+
 ## 2.8.0 · Windows · YouTube playback and portrait
 
 - Reproduced a loaded page with the player stuck at zero when the provider-hosted video server was excluded. Checked all 32 TCP profiles against three media servers. No single profile worked on every address. Profile 6 repeatedly reached the local cache.

@@ -56,9 +56,9 @@ internal sealed class Engine : IDisposable
         }
         if(!File.Exists(Exe))throw new IOException(Ui.L("Файлы Zapret2 не найдены","Zapret2 files not found"));
     }
-    public static void SetRules(int[] a,int voice=0){
+    public static void SetRules(int[] a,int voice=0,bool autoMedia=false){
         string path=Path.Combine(Root,"active.cfg");
-        string data=$"{a[0]+1} {a[1]+1} {(a[0]<0?0:voice+1)} {a[2]+1}";
+        string data=$"{a[0]+1} {a[1]+1} {(a[0]<0?0:voice+1)} {a[2]+1} {(autoMedia&&a[1]>=0?28:0)}";
         if(File.Exists(path)&&File.ReadAllText(path)==data)return;
         string tmp=path+".new";File.WriteAllText(tmp,data);
         for(int i=0;;i++)try{File.Move(tmp,path,true);return;}catch(IOException)when(i<10){Thread.Sleep(6);}
@@ -122,6 +122,8 @@ internal sealed class Engine : IDisposable
     static readonly System.Collections.Concurrent.ConcurrentDictionary<int,long> seen=new();
     public static bool Seen(int port,long since)=>seen.TryGetValue(port,out var last)&&last>=since;
     public static volatile string LastError="",Hot="";
+    internal event Action<int>? VoiceDiscovery;
+    internal event Action<int,bool>? BrowserMedia;
     public static long VideoAt;
     string previous="";
     public async Task Switch(string args,Func<bool>? permitted=null){
@@ -152,7 +154,16 @@ internal sealed class Engine : IDisposable
                 case "pl.ready":ready.TrySetResult(m[2]);break;
                 case "hot":Hot=m[2];break;
                 case "pl.error":LastError=m[2];break;
-                case "yt.open":Interlocked.Exchange(ref VideoAt,Environment.TickCount64);break;
+                case "rtc.discovery":
+                    if(starting==proc&&int.TryParse(m[2],out int profile)&&profile is >=1 and <=9)
+                        VoiceDiscovery?.Invoke(profile);
+                    break;
+                case "yt.open":
+                    if(starting==proc&&int.TryParse(m[2],out int media)&&media is >=1 and <=32 or >=101 and <=132){
+                        Interlocked.Exchange(ref VideoAt,Environment.TickCount64);
+                        BrowserMedia?.Invoke(media%100,media>100);
+                    }
+                    break;
                 default:if(int.TryParse(m[2],out int port)&&m[1]=="probe"+(port%32+1)+".ack")seen[port]=Environment.TickCount64;break;
             }
         };

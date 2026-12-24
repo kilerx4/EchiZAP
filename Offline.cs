@@ -44,7 +44,11 @@ internal static class Offline {
             var outsiders=new[]{"127.0.0.1","0.0.0.0","192.168.3.1","::1","::ffff:142.251.155.17","2a00:1450::1%12","8.8.8.8","176.114.124.24"};
             Check(CaptureScope.Video(outsiders.Select(IPAddress.Parse))=="false","untrusted DNS answers cannot add driver addresses");
             const string testHost="rr2---sn-1234-ab.googlevideo.com";
+            using(var doc=System.Text.Json.JsonDocument.Parse("""{"net":{"http_server_properties":{"broken_alternative_services":[{"host":"rr2---sn-1234-ab.googlevideo.com"},{"host":"rr2---sn-1234-ab.googlevideo.com.evil"}],"servers":[{"server":"https://rr2---sn-1234-ab.googlevideo.com/path?token=x"},{"server":"https://www.youtube.com"}]}}}"""))
+                Check(VideoEndpoints.BrowserNames(doc.RootElement).SequenceEqual(new[]{testHost}),"Yandex network hints exclude URLs, query strings and unrelated hosts");
             var edgeIp=IPAddress.Parse("93.184.216.34");
+            Check(VideoNode.MediaHost("rr1---sn-aj5goc-5x.c.youtube.com")&&!VideoNode.MediaHost("www.c.youtube.com")&&
+                !VideoNode.MediaHost("rr1---sn-aj5goc-5x.c.youtube.com.invalid"),"YouTube cache aliases match only exact media hosts");
             var edge=VideoNode.Verify(testHost,edgeIp,[edgeIp]);
             Check(edge!=null&&CaptureScope.Video([],[edge!])=="(remoteAddr==93.184.216.34)","ISP cache requires an exact IP");
             var newIp=IPAddress.Parse("93.184.216.35");
@@ -105,6 +109,73 @@ internal static class Offline {
             startupVoice.ConsumeMain("[GatewaySocket] [READY]",stamp.AddSeconds(24));
             startupVoice.Inspect(stamp.AddSeconds(24));
             Check(!startupVoice.Launching,"Discord ready clears startup warning");
+            Check(YouTubeRelay.Allowed("www.youtube.com")&&YouTubeRelay.Allowed("rr1---sn-1234.googlevideo.com")&&
+                new[]{"avito.ru","accounts.google.com","youtube.com.example.org","notyoutube.com","127.0.0.1","youtube.com:443","a..youtube.com"}.All(h=>!YouTubeRelay.Allowed(h)),"YouTube isolated window allowlist");
+            Check(Enumerable.Range(0,32).All(p=>Enumerable.Range(0,3).Select(i=>YouTubeRelay.MediaPlan(p,i)).Distinct().Count()==3),"media retries use three different profiles");
+            Check(Enumerable.Range(0,32).All(p=>Enumerable.Range(0,32).Select(i=>YouTubeRelay.MediaPlan(p,i)).Distinct().Count()==32),"all video strategies visited before repetition");
+            using(var relay=new YouTubeRelay((a,b)=>false,(a,b,c,d,e)=>throw new IOException())){
+                Check(relay.Next(edgeIp,default)==0&&relay.Next(edgeIp,default)==1&&relay.Next(newIp,default)==0,"independent per-server retries");
+                relay.Observe(null,0,false,default);relay.Observe(null,0,false,default);
+                Check(relay.TransferState==-1,"two prolonged stalls flag transfer");
+                relay.Observe(edgeIp,1,true,default);
+                Check(relay.TransferState==1&&relay.Next(edgeIp,default)==1,"actual data retains profile");
+                relay.Disconnect();
+                Check(relay.TransferState==0&&relay.Next(edgeIp,default)==0,"clear media state on network changes");
+            }
+            const string movie="IvjMgVS6kng";
+            Check(new[]{"https://youtu.be/"+movie+"?si=discard","https://www.youtube.com/watch?list=x&v="+movie+"&t=91",
+                "https://m.youtube.com/shorts/"+movie,"https://youtube.com/live/"+movie}.All(url=>YouTubePlayer.Id(url)==movie),"parse public video links without tracking or playlist parameters");
+            Check(new[]{"http://youtube.com/watch?v="+movie,"https://youtube.com.evil/watch?v="+movie,
+                "https://fake@youtu.be/"+movie,"https://youtube.com/watch?v="+movie+"&v="+movie,
+                "https://youtu.be/invalid","https://youtu.be/%22badcode"}.All(url=>YouTubePlayer.Id(url)==null),"local player rejects ambiguous or unrelated links");
+            var playerHtml=System.Text.Encoding.UTF8.GetString(YouTubePlayer.Page(movie,true));
+            Check(playerHtml.Contains("frame-ancestors 'none'")&&playerHtml.Contains("no-store")&&playerHtml.Contains("videoId:'"+movie+"'")&&playerHtml.Contains("Open on YouTube"),"local player CSP and link fallback");
+            Check(YouTubeRelay.Pac(65535).Length<430,"compact Yandex PAC fits the limited launch command");
+            Check(YouTubeRelay.Pac(53921).Contains("PROXY 127.0.0.1:53921")&&YouTubeRelay.Pac(53921).Contains("'DIRECT'"),"YouTube private PAC has direct fallback for unrelated hosts");
+            var rtcFail=new Voice();
+            int foundEndpoint=0;
+            rtcFail.Discovery+=(ep,t)=>foundEndpoint++;
+            foreach(var address in new[]{"104.29.149.33:19313","127.0.0.1:19313","104.29.149.33:443","10.0.0.1:50001"})
+                rtcFail.ConsumeRtc("(udp_socket.cpp:116): TryConnect: "+address+" with ssrc: 1",DateTime.Now);
+            Check(foundEndpoint==1,"RTC discovery restricted to public voice endpoints");
+            rtcFail.ConsumeRtc("(udp_socket.cpp:116): TryConnect: 104.29.149.33:19313 with ssrc: 1",DateTime.Now);
+            var echoesSeen=0;
+            rtcFail.DiscoveryResult+=(ok,count,t)=>echoesSeen=ok?count:0;
+            rtcFail.ConsumeRtc("(udp_socket.cpp:696): Sending echo",DateTime.Now);
+            rtcFail.ConsumeRtc("(udp_socket.cpp:447): ConnectionAttemptFinished: succeeded",DateTime.Now);
+            Check(echoesSeen==1,"native Discord handshake records fast replies before observer starts");
+            const string rtcState="[RTCConnection(1, default)] RTC connection state: ";
+            var streamProbe=new Voice();
+            streamProbe.ConsumeMain(rtcState+"RTC_CONNECTING => RTC_CONNECTED",stamp);
+            const string streamState="[RTCConnection(2, stream)] RTC connection state: ";
+            streamProbe.ConsumeRtc(streamState+"AUTHENTICATING => RTC_CONNECTING",stamp);
+            streamProbe.ConsumeRtc(streamState+"RTC_CONNECTING => NO_ROUTE",stamp.AddSeconds(6));
+            streamProbe.Inspect(stamp.AddSeconds(7));
+            Check(streamProbe.Live&&streamProbe.StreamFailure&&!streamProbe.VoiceBad,"stream timeout preserves voice");
+            Check(!streamProbe.TakeStreamRetry(stamp.AddSeconds(-1),1,0)&&!streamProbe.TakeStreamRetry(stamp,2,0),"stream ignores unrelated UDP");
+            Check(streamProbe.TakeStreamRetry(stamp,1,0)&&!streamProbe.TakeStreamRetry(stamp,1,0),"stream switches once per confirmed timeout");
+            streamProbe.ConsumeRtc(streamState+"RTC_CONNECTING => RTC_CONNECTED",stamp.AddSeconds(8));
+            Check(!streamProbe.StreamFailure&&streamProbe.Live,"stream recovery preserves voice");
+            for(int attempt=0;attempt<3;attempt++){
+                var begin=stamp.AddSeconds(attempt*9);
+                rtcFail.ConsumeMain(rtcState+"AUTHENTICATING => RTC_CONNECTING",begin);
+                rtcFail.ConsumeRtc("[default] Transport stats for user: 1, rtt: -1 [ms]",begin.AddSeconds(1));
+                rtcFail.ConsumeMain(rtcState+"RTC_CONNECTING => NO_ROUTE",begin.AddSeconds(6));
+                rtcFail.ConsumeMain(rtcState+"NO_ROUTE => RTC_DISCONNECTED",begin.AddSeconds(6.1));
+                rtcFail.ConsumeRtc("[default] Outbound audio stats packets sent: 20, packets failed to send: 0",begin.AddSeconds(6.2));
+                rtcFail.Inspect(begin.AddSeconds(6.4));
+                Check(rtcFail.RetryRoute&&!rtcFail.Live&&rtcFail.VoiceBad,"RTC no route on attempt "+attempt);
+                Check(rtcFail.Applied(begin.AddSeconds(1),attempt+1,attempt)&&
+                    !rtcFail.Applied(begin.AddSeconds(-3),attempt+1,attempt)&&
+                    !rtcFail.Applied(begin.AddSeconds(1),attempt+2,attempt)&&
+                    !rtcFail.Applied(default,attempt+1,attempt),"RTC require matching discovery for attempt "+attempt);
+                if(attempt==1)rtcFail.Unconfirmed();else rtcFail.Switched();
+                rtcFail.Inspect(begin.AddSeconds(8));
+                Check(!rtcFail.RetryRoute&&!rtcFail.CanSwitch,"RTC failure consumed once "+attempt);
+            }
+            rtcFail.ConsumeMain(rtcState+"RTC_CONNECTING => RTC_CONNECTED",stamp.AddSeconds(29));
+            rtcFail.Inspect(stamp.AddSeconds(30));
+            Check(rtcFail.Live&&!rtcFail.NoRoute&&!rtcFail.VoiceBad,"real RTC connection clears no route");
             var legacyFile=Path.GetTempFileName();
             try{
                 var oldBook=new Journal{DiscordProbeVersion=1};oldBook.Sets[0].Winner=17;oldBook.Sets[0].Add(17,300,true);

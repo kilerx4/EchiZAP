@@ -49,13 +49,70 @@ public partial class Shell{
     }
     void Apply(){
         if(!ready||!running||VpnHold)return;
-        Engine.SetRules(Modes(),book.VoiceIndex);
+        Engine.SetRules(Modes(),book.VoiceIndex,cards[1].Rule.Mode==0 && book.Sets[1].Stats(27,Ranking.Now) is not {Streak:>=2,Age:<900});
     }
     internal void SetVoice(int choice){
         book.LockedVoice=choice;
         if(choice>=0)book.VoiceIndex=choice;
         if(!voice.Live)sessionVoice=book.VoiceIndex;
         Apply();Backup();Event("Discord  ·  UDP "+(book.VoiceIndex+1)+Ui.L(" для следующего входа."," on next call."));
+    }
+    readonly object discoveryGate=new();
+    (DateTime Time,int Profile) discoveryReceipt;
+    VoiceTrace? observer;
+    DateTime watching;
+    void FinishDiscovery(bool success,int echoes,DateTime t){
+        if(watching==default||t<watching||(t-watching).TotalSeconds>10)return;
+        var c=observer?.Counts??(0,0,0);
+        Log.Add(ActionKind.VoiceResult,Area.Voice,success?Outcome.Connected:Outcome.NoReply,
+            0,echoes,c.Item1,c.Item2,c.Item3,(int)(t-watching).TotalMilliseconds);
+        StopTrace();
+    }
+    void StopTrace(){
+        watching=default;
+        var trace=observer;observer=null;
+        if(trace==null)return;
+        trace.Dispose();
+        var c=trace.Counts;
+        Log.Add(ActionKind.VoicePackets,Area.Voice,c.Replies>0?Outcome.Receiving:
+            c.Sent>0?Outcome.NoReply:Outcome.Unverified,0,c.Sent,c.Marked,c.Replies);
+    }
+    void WatchDiscovery(System.Net.IPEndPoint ep,DateTime at){
+        if((DateTime.Now-at).TotalSeconds is <0 or >2 ||preview||!ready||!running||VpnHold||shutting||
+           !engine.Alive||wire==null||cards[0].Rule.Effective<0)return;
+        StopTrace();
+        watching=at;
+        try{observer=new VoiceTrace(ep.Address,ep.Port,wire.Index,Engine.Root);}
+        catch{Log.Add(ActionKind.VoicePackets,Area.Voice,Outcome.Failed);}
+    }
+    void PollVoice(){
+        if(observer!=null&&(!running||VpnHold||shutting||!engine.Alive||cards[0].Rule.Effective<0||observer.Expired))StopTrace();
+        if(preview||!ready||!running||VpnHold||shutting||pending||!engine.Alive||cards[0].Rule.Effective<0)return;
+        voice.Read();
+        (DateTime Time,int Profile) receipt;
+        lock(discoveryGate)receipt=discoveryReceipt;
+        // Only change discovery for new connections. Leave live audio and its ranking alone.
+        if(book.LockedVoice<0 && voice.TakeStreamRetry(receipt.Time,receipt.Profile,book.VoiceIndex)){
+            int previous=book.VoiceIndex;
+            book.VoiceIndex=(previous+1)%9;
+            try{Apply();}catch{book.VoiceIndex=previous;throw;}
+            Log.Add(ActionKind.Switch,Area.Voice,Outcome.Backup,book.VoiceIndex+1,previous+1);
+            Event(Ui.L("Discord · повтор трансляции через UDP ","Discord · next stream attempt via UDP ")+(book.VoiceIndex+1),Card.Amber);
+            Paint();
+            return;
+        }
+        if(!voice.RetryRoute)return;
+        if(!voice.Applied(receipt.Time,receipt.Profile,book.VoiceIndex)){
+            voice.Unconfirmed();
+            Log.Add(ActionKind.VoiceDiscovery,Area.Voice,Outcome.Unverified,book.VoiceIndex+1);
+            Event(Ui.L("Discord · нет подтверждения UDP от движка. Замер исключён из рейтинга.",
+                "Discord · no UDP confirmation from the engine. Result excluded from rankings."),Card.Amber);
+            Paint();
+            return;
+        }
+        if(book.LockedVoice>=0)return;
+        try{UpdateCall();Backup();Paint();}
+        catch(Exception e){Problem(e);}
     }
     void UpdateCall(){
         if(voiceStarted!=voice.Connected){
@@ -69,12 +126,15 @@ public partial class Shell{
             table.Add(voicePicked,voice.VoiceBad?-1:voice.Rtt,true);
             if(!voice.VoiceBad && book.LockedVoice<0 && book.VoiceIndex==voicePicked)table.Winner=voicePicked;
         }
-        if(book.LockedVoice>=0||!voice.VoiceBad||!voice.CanSwitch||DateTime.Now<voiceFreeze||book.VoiceIndex!=voicePicked)return;
+        if(book.LockedVoice>=0||!voice.VoiceBad||!voice.CanSwitch||(!voice.RetryRoute&&DateTime.Now<voiceFreeze)||book.VoiceIndex!=voicePicked)return;
         var best=table.Table(9).FirstOrDefault(x=>x.Id!=voicePicked&&x.Wins>=2&&x.Last>=0);
         int target=best?.Id??Enumerable.Range(1,8).Select(n=>(voicePicked+n)%9).OrderBy(n=>table.Stats(n,Ranking.Now).Count).First();
-        book.VoiceIndex=target;voice.Switched();voiceFreeze=DateTime.Now.AddMinutes(2);
-        Apply();
-        string msg=Ui.L("Голос  ·  UDP ","Voice  ·  UDP ")+(target+1)+Ui.L(" для следующего подключения. Текущий звонок сохранён."," on next connection. The current call is preserved.");
+        bool failedRoute=voice.RetryRoute;
+        book.VoiceIndex=target;
+        try{Apply();}catch{book.VoiceIndex=voicePicked;throw;}
+        voice.Switched();voiceFreeze=DateTime.Now.AddMinutes(2);
+        if(failedRoute)sessionVoice=target;
+        string msg=failedRoute?Ui.L($"Discord · нет маршрута RTC. Следующая попытка — UDP {target+1}.",$"Discord · no RTC route. Next attempt uses UDP {target+1}."):Ui.L("Голос  ·  UDP ","Voice  ·  UDP ")+(target+1)+Ui.L(" для следующего подключения. Текущий звонок сохранён."," on next connection. The current call is preserved.");
         Log.Add(ActionKind.Switch,Area.Voice,Outcome.Backup,target+1,voicePicked+1);
         book.Record(msg);Event(msg,Card.Amber);Notify(msg);
     }
@@ -94,6 +154,8 @@ public partial class Shell{
     bool Choose(int i,bool emergency=false){
         var c=cards[i];var r=c.Rule;
         if(r.Mode!=0 || c.Last==null)return false;
+        // A faster redirector says nothing about the path used for actual video.
+        if(i==1&&wire?.Video==null&&fails[i]<3)return false;
         int old=r.Profile;
         var ranking=i==1?VideoRanking:book.Sets[i];
         if(i==0&&voice.Fresh&&!emergency&&fails[i]<3&&ranking.DiscordStats(old,Ranking.Now).Streak<2)return false;

@@ -31,9 +31,9 @@ local last={1,2,1,1}
 local function rules()
     local f=io.open("active.cfg","r")
     if f then
-        local a,b,c,d=f:read("*n","*n","*n","*n")
+        local a,b,c,d,media=f:read("*n","*n","*n","*n","*n")
         f:close()
-        if d then last={a,b,c,d} end
+        if d then last={a,b,c,d,media} end
     end
     return last
 end
@@ -78,7 +78,13 @@ local function permitted(key,host)
     end
     return false
 end
+local function media_host(key,host)
+    return key=="2" and (host=="googlevideo.com" or host:find("%.googlevideo%.com$") or host:find("^rr?%d+%-%-%-sn%-%w[%w%-]*%.c%.youtube%.com$"))
+end
 if pl_selftest then
+    assert(media_host("2","rr1---sn-abc.googlevideo.com"))
+    assert(not media_host("2","www.youtube.com") and not media_host("test","rr1.googlevideo.com"))
+    assert(not media_host("2","googlevideo.com.evil") and not media_host("2","notgooglevideo.com"))
     assert(permitted("2","www.youtube.com") and permitted("2","I.YTIMG.COM"))
     assert(permitted("1","gateway.discord.gg") and permitted("4","web.telegram.org"))
     for _,host in ipairs({"www.avito.ru","youtube.com.avito.ru","notyoutube.com","t.me.evil.org","accounts.google.com","www.googleapis.com","google.com","drive.google.com","ytimg.com.evil","www..youtube.com","dns.google","1.1.1.1",""}) do
@@ -99,25 +105,37 @@ local function dispatch(ctx,d)
         return VERDICT_PASS
     end
     local n=st.pl_index
-    if n==nil then
+    if n==nil or key=="3" then
         if key=="test" then
             local sport=d.dis.tcp.th_sport
             if sport<49152 then return VERDICT_PASS end
             n=1+sport%32
             write("probe"..n..".ack",tostring(sport))
         else
-            n=rules()[tonumber(key)] or 0
+            local cfg=rules()
+            n=cfg[tonumber(key)] or 0
+            st.pl_media=key=="2" and media_host(key,host:lower())
+            -- Auto only. Keep the page profile independent of the media stream.
+            if n>0 and st.pl_media and cfg[5]==28 then
+                n=cfg[5]
+                st.pl_tcp_only=true
+            end
         end
         st.pl_index=n
-        if key=="2" and (host=="googlevideo.com" or host:find("%.googlevideo%.com$")) then write("yt.open","1") end
+        if st.pl_media then write("yt.open",tostring(n+(d.dis.udp and 100 or 0))) end
         if pl_selftest and key~="test" then write("hot",key..":"..tostring(n)) end
     end
     if n<=0 then return VERDICT_PASS end
     if key=="4" and d.dis.tcp and d.l7payload~="tls_client_hello" then
         return run(ctx,d,{{op=multisplit,args={pos="1,8",payload="all"}}})
     end
-    if key=="3" then return run(ctx,d,udp[n]) end
+    if key=="3" then
+        local verdict=run(ctx,d,udp[n])
+        write("rtc.discovery",tostring(n))
+        return verdict
+    end
     if d.dis.udp then
+        if st.pl_tcp_only and d.l7payload=="quic_initial" then return VERDICT_DROP end
         if n==32 then return VERDICT_PASS end
         return run(ctx,d,{{op=fake,args={blob=quic[1+(n-1)%3],repeats="6"}}})
     end

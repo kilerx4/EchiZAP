@@ -101,6 +101,13 @@ public partial class Shell:Window{
         Width=Math.Min(Width,SystemParameters.WorkArea.Width-20);
         Directory.CreateDirectory(folder);
         InitAvatar();
+        if(!preview){voice.Discovery+=WatchDiscovery;voice.DiscoveryResult+=FinishDiscovery;}
+        if(!preview)engine.BrowserMedia+=(profile,udp)=>
+            Log.Add(ActionKind.BrowserMedia,Area.YouTube,Outcome.Unverified,profile,udp?1:0);
+        if(!preview)engine.VoiceDiscovery+=profile=>{
+            lock(discoveryGate)discoveryReceipt=(DateTime.Now,profile);
+            Log.Add(ActionKind.VoiceDiscovery,Area.Voice,Outcome.Ok,profile);
+        };
         int[] cfg={0,0,0,8,5,0};
         try{int[]? saved=JsonSerializer.Deserialize<int[]>(File.ReadAllText(Settings));if(saved?.Length==6 && saved.Take(2).All(n=>n>=-1&&n<=32)&&saved[2]>=-1&&saved[2]<=3&&saved.Skip(3).All(n=>n>=0&&n<=31))cfg=saved;}catch{}
         for(int i=0;i<3;i++){
@@ -135,6 +142,10 @@ public partial class Shell:Window{
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};
         if(!preview)System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=AddressChanged;
         Closed+=(_,_)=>{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;timer.Stop();launchLife?.Cancel();updates.Dispose();StopAntigravity();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
+        var rtcTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(650)};
+        rtcTimer.Tick+=(_,_)=>PollVoice();
+        Loaded+=(_,_)=>rtcTimer.Start();
+        Closed+=(_,_)=>{rtcTimer.Stop();StopTrace();youtube?.Dispose();};
         timer.Tick+=(_,_)=>{if(!preview)updates.Tick();ReadVpn();Step();};
         Loaded+=async (_,_)=>{
             if(!preview){
@@ -190,7 +201,7 @@ public partial class Shell:Window{
     }
     void Toggle(){
         if(!ready||shutting)return;generation++;CancelDownloads();nextRace=default;nextVpn=default;ReadVpn();
-        running=!running;if(!running){launchLife?.Cancel();StopAntigravity();StopTelegram();engine.Stop();}Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
+        running=!running;if(!running){youtube?.Disconnect();launchLife?.Cancel();StopAntigravity();StopTelegram();StopTrace();engine.Stop();}Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
         foreach(var c in cards){c.Clear();}
         Event(running?Ui.L("Возобновляем работу.","Resuming."):Ui.L("Модуль остановлен пользователем.","Stopped by user."));
         Step();Paint();
@@ -224,11 +235,16 @@ public partial class Shell:Window{
         Power.Content=running?Ui.L("Остановить","Stop"):Ui.L("Запустить","Start");Power.IsEnabled=ready;
         Refresh.Content=busy?Ui.L("Проверяем…","Checking…"):Ui.L("Проверить","Check");Refresh.IsEnabled=running&&!VpnHold&&!busy&&n>0;
         if(running&&VpnHold)Route.Text=vpnStatus+Ui.L("  ·  возобновление после отключения","  ·  resumes after disconnect");
+        YtLaunch.Content="YouTube";
+        YtPlayer.Content=Ui.L("По ссылке","Play link");
+        YtPlayer.ToolTip=Ui.L("Открыть ролик в плеере YouTube. Звук включается в плеере.","Play a YouTube link. Use the player controls to unmute.");
+        YtLaunch.ToolTip=Ui.L("Отдельное окно Яндекс Браузера. Только YouTube через локальное подключение EchiZAP.","Separate Yandex Browser profile. Only YouTube uses the local EchiZAP connection.");
+        YtPlayer.IsEnabled=YtLaunch.IsEnabled=CanRelay&&File.Exists(AntigravityLaunch.Browser);
         DcLaunch.IsEnabled=enabled&&!busy&&!dcLaunching&&!preview&&cards[0].Rule.Effective>=0;
         DcLaunch.ToolTip=Ui.L("Сначала выйдите из Discord через трей. Проверим загрузку и выберем адреса на один запуск.","Quit Discord from the tray first. Test downloads and pick addresses for one launch.");
         DcLaunch.Content=dcLaunching?Ui.L("Подбор…","Testing…"):Ui.L("Запустить Discord","Launch Discord");
 
-        foreach(var c in cards)c.Paint(enabled,voice,tg,YtLabel,sessionVoice,running&&VpnHold);
+        foreach(var c in cards)c.Paint(enabled,voice,tg,YtLabel,sessionVoice,running&&VpnHold,youtube?.TransferState??0);
         Race.Text=raceText;
         Race.ToolTip=Ui.L("Нажмите «Рейтинг и история», чтобы посмотреть все замеры.","Open Rankings and history for all results.");
         if(inspector?.IsVisible==true)inspector.Sync();
@@ -247,7 +263,7 @@ public partial class Shell:Window{
         generation++;CancelDownloads();
         Log.Add(ActionKind.Fault,Area.Engine,SupportLog.Error(e));
         error=e.Message;StopAntigravity();running=false;pending=false;
-        StopTelegram();try{engine.Stop();}catch{}
+        StopTelegram();try{StopTrace();engine.Stop();}catch{}
         string s=error.Length>340?error[^340..]:error;
         Event(s,Card.Red);Notify(Ui.L("Ошибка запуска. Откройте EchiZAP.","Startup error. Open EchiZAP."));Paint();
     }
@@ -263,7 +279,7 @@ public partial class Shell:Window{
             if(configuring){
                 pending=false;
                 if(!running||!Modes().Any(n=>n>=0)){
-                    StopTelegram();engine.Stop();checkedAt=default;
+                    StopTelegram();StopTrace();engine.Stop();checkedAt=default;
                     raceText=Ui.L("Автоподбор остановлен","Auto selection stopped");return;
                 }
                 if(cards[2].Rule.Mode==-1)StopTelegram();
@@ -278,7 +294,7 @@ public partial class Shell:Window{
                 bool changedAdapter=detected==null?wire!=null:!detected.SameLink(wire)||network!=Catalog.Network(detected);
                 if(changedAdapter){
                     if(wire!=null)SecureDns.Configure(prefs.ProtectedDns);
-                    wire=detected;videoScope="false";nextVideo=default;endpoints=new();
+                    youtube?.Disconnect();wire=detected;appliedVideo=videoScope="false";nextVideo=default;endpoints=new();
                     Log.Add(ActionKind.Network,Area.App,wire==null?Outcome.NoNetwork:Outcome.Connected);
                     foreach(var c in cards)c.Clear();
                     if(wire!=null)LoadNetwork(wire);
@@ -286,11 +302,11 @@ public partial class Shell:Window{
                     Event(wire==null?Ui.L("Адаптер недоступен. Подбор приостановлен.","No adapter. Auto selection paused."):Ui.L("Проверки через ","Checks via ")+wire.Name+".");
                 }
                 if(wire==null){
-                    refreshRequested=false;engine.Stop();StopTelegram();
+                    refreshRequested=false;StopTrace();engine.Stop();StopTelegram();
                     next=DateTime.Now.AddSeconds(8);return;
                 }
                 bool videoChanged=false;
-                if(cards[1].Rule.Effective<0){videoScope="false";nextVideo=default;endpoints=new();wire=wire with{Video=null};}
+                if(cards[1].Rule.Effective<0){youtube?.Disconnect();appliedVideo=videoScope="false";nextVideo=default;endpoints=new();wire=wire with{Video=null};}
                 else if(configuring||changedAdapter||refreshRequested||DateTime.UtcNow>=nextVideo){
                     var resolver=endpoints;
                     var snapshot=await resolver.Refresh(!preview,configuring||changedAdapter||refreshRequested);
@@ -318,6 +334,7 @@ public partial class Shell:Window{
                     Paint();Apply();
                     await engine.Switch(Engine.Build(Modes(),wire.Index,videoScope),()=>running&&!VpnHold&&!pending&&!shutting);
                     if(pending||!running||shutting)return;
+                    appliedVideo=videoScope;
                 }
                 if(configuring||changedAdapter||refreshRequested||DateTime.Now>=next)SetTelegram();
             }
@@ -340,7 +357,7 @@ public partial class Shell:Window{
             bool manual=refreshRequested;
             refreshRequested=false;Paint();
             var route=wire;
-            if(cards[0].Rule.Effective>=0)voice.Read();
+            PollVoice();
             if(manual||cards[0].Last==null||voice.LaunchStalled&&DateTime.UtcNow-lastDiscordPage>TimeSpan.FromSeconds(60))
                 nextDiscordPage=default;
             var tasks=cards.Select((c,i)=>c.Rule.Effective<0?Task.FromResult<Report?>(null):Probe(i,route)).ToArray();
@@ -349,7 +366,7 @@ public partial class Shell:Window{
             var now=checkedAt=DateTime.Now;bool changed=false;
             if(Engine.LastError!=""){Log.Add(ActionKind.Fault,Area.Engine,Outcome.Failed);Event(Ui.L("Ошибка правила: ","Rule error — ")+Engine.LastError,Card.Red);Engine.LastError="";}
             if(cards[0].Rule.Effective>=0){
-                UpdateCall();
+                if(!voice.NoRoute)UpdateCall();
                 if(voice.LaunchStalled)Log.Add(ActionKind.DiscordStart,Area.Discord,Outcome.Stalled,cards[0].Rule.Effective+1);
                 if(voice.Live||voice.Issue)Log.Add(ActionKind.VoiceStats,Area.Voice,voice.Issue?Outcome.Stalled:voice.Heard?Outcome.Receiving:Outcome.Waiting,
                     sessionVoice+1,voice.Rtt,(int)Math.Round(voice.Loss*10),(int)voice.Variation,voice.JitterBuffer);

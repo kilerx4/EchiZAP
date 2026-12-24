@@ -92,6 +92,18 @@ internal static class AntigravityLaunch {
         if(!string.Equals(app,DiscordStart.FindClient(),StringComparison.OrdinalIgnoreCase))throw new IOException();
         return StartLimited(app,DiscordStart.Arguments(page,gateway),null);
     }
+    internal static string Browser=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Yandex","YandexBrowser","Application","browser.exe");
+    internal static bool BrowserOwner(int source,int listener){
+        try{
+            using var p=Process.GetProcessById(Owner(source,listener));
+            return p.SessionId==Session&&Browser.Equals(p.MainModule?.FileName,StringComparison.OrdinalIgnoreCase);
+        }catch{return false;}
+    }
+    internal static Process YouTube(YouTubeRelay relay,string? video=null){
+        var profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EchiZAP","YouTubeBrowser");
+        string target=video==null?"--new-window https://www.youtube.com/":"--window-size=1920,1080 --app="+relay.PlayerUrl(video,Ui.L("ru","en")=="en");
+        return StartLimited(Browser,$"--user-data-dir=\"{profile}\" --no-first-run --no-default-browser-check --disable-quic --proxy-pac-url=\"{relay.PacUrl}\" {target}",null);
+    }
     static Process StartLimited(string app,string args,string? proxy){
         using var token=Limited();
         var cmd=new StringBuilder($"\"{app}\" {args}");
