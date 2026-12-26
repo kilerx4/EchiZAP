@@ -8,6 +8,7 @@ namespace EchiZAP;
 static class Program{
     [STAThread] public static void Main(string[] args){
         SecureDns.Configure(Options.Read().ProtectedDns);
+        if(args.Length==1&&args[0]=="--check-antigravity"){AntigravityTests.Live().GetAwaiter().GetResult();return;}
         if(args.Length==1&&args[0]=="--check-dns"){SecureDns.Check().GetAwaiter().GetResult();return;}
         if(args.Length==1&&args[0]=="--check-update"){ReleaseFeed.Probe().GetAwaiter().GetResult();return;}
         Ui.Load(args);
@@ -55,6 +56,9 @@ static class Program{
             return;
         }
         try{
+            if(args.Length==1&&args[0]=="--check-voice-local"){VoiceLoop.Run().GetAwaiter().GetResult();return;}
+            if(args.Length==1&&args[0]=="--check-coverage"){AddressAudit.Run().GetAwaiter().GetResult();return;}
+            if(args.Length==1 && args[0] is "--check-links" or "--check-links-all"){Tests.Links(args[0]=="--check-links-all").GetAwaiter().GetResult();return;}
             if(args.Length==1 && args[0]=="--recheck"){Tests.VerifyBest().GetAwaiter().GetResult();return;}
             if(args.Length==1 && args[0]=="--bench"){Tests.Bench().GetAwaiter().GetResult();return;}
             if(args.Length==1 && args[0]=="--test"){Tests.Run().GetAwaiter().GetResult();return;}

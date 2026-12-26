@@ -15,6 +15,9 @@ internal static class DriverScopeTests {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl,CharSet=CharSet.Ansi)]
     delegate bool Evaluate(string filter,byte[] packet,uint length,byte[] address);
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl,CharSet=CharSet.Ansi)]
+    delegate bool Compile(string filter,int layer,IntPtr obj,uint length,IntPtr error,IntPtr position);
+
     static bool Match(Evaluate eval,string filter,string ip,int remotePort,bool outgoing,bool udp,byte[]? payload=null,bool syn=false,int adapter=7){
         var remote=IPAddress.Parse(ip).GetAddressBytes();
         bool v6=remote.Length==16;
@@ -107,6 +110,29 @@ internal static class DriverScopeTests {
         var lib=NativeLibrary.Load(Path.Combine(Engine.Root,"WinDivert.dll"));
         try{
             var eval=Marshal.GetDelegateForFunctionPointer<Evaluate>(NativeLibrary.GetExport(lib,"WinDivertHelperEvalFilter"));
+            var compile=Marshal.GetDelegateForFunctionPointer<Compile>(NativeLibrary.GetExport(lib,"WinDivertHelperCompileFilter"));
+            var passive=Engine.BuildFor([1,1,1],7,CaptureScope.Samples,"EchiZAP.exe",[IPAddress.Parse("142.251.155.17")]);
+            await Engine.Validate(passive);
+            check(passive.Contains("--applist=yd:browser.exe")&&passive.Split("--ipset-exclude-ip=142.251.155.17").Length==3&&
+                  passive.Split("--filter-applist=yd --ipset-ip=142.251.155.17").Length==2&&
+                  passive.Split("key=2:onlymedia=1").Length==2,"passive-only IPs excluded from the general browser profile");
+            var isolated=CaptureScope.Filter([-1,1,-1],7,CaptureScope.Samples,[IPAddress.Parse("142.251.155.17")]);
+            check(Match(eval,isolated,"142.251.155.17",443,true,false)&&
+                !Match(eval,isolated,"142.251.155.17",443,true,true)&&
+                Match(eval,isolated,"2a00:1450:4001::1",443,true,true),
+                "3 passive IPv4 admissions do not add UDP and retain existing IPv6");
+            var pids=Enumerable.Range(12000,64).ToArray();
+            check(compile(YandexMediaTap.Events(pids,true),3,IntPtr.Zero,0,IntPtr.Zero,IntPtr.Zero)&&
+                  compile(YandexMediaTap.Events(pids,false),2,IntPtr.Zero,0,IntPtr.Zero,IntPtr.Zero),
+                  "Yandex PID-bound SOCKET and FLOW filters compile");
+            var watch=YandexMediaTap.First(new Wire("fixture",7,IPAddress.Parse("192.168.3.5")),IPAddress.Parse("142.251.155.17"),51826);
+            check(Match(eval,watch,"142.251.155.17",443,true,false)&&
+                !Match(eval,watch,"142.251.155.17",443,false,false)&&!Match(eval,watch,"142.251.155.17",443,true,true)&&
+                !Match(eval,watch,"142.251.155.17",443,true,false,adapter:8)&&
+                !Match(eval,watch,"142.251.155.18",443,true,false)&&!Match(eval,watch,"142.251.155.17",8443,true,false)&&
+                !Match(eval,watch,"142.251.155.17",443,true,false,[],true)&&
+                !Match(eval,watch.Replace("51826","51827"),"142.251.155.17",443,true,false),
+                "8 Yandex passive tuple decisions including wrong port, neighbour and SYN");
             foreach(string name in new[]{"EchiZAP.exe","EchiZAP (1).exe","EchiZAP (2).exe","EchiZAP-2.4.1 (10).exe"}){
                 await Engine.Validate(Engine.BuildFor(new[]{0,0,-1},7,CaptureScope.Samples,name));
                 check(true,"native process rule "+name);
@@ -195,14 +221,25 @@ internal static class DriverScopeTests {
                 }
                 if(Match(eval,filter,"203.0.113.8",50000,true,true,discovery,adapter:8))throw new IOException("Voice captured on wrong interface");
                 otherAdapter++;
-                discovery[69]=1;
-                Expect("203.0.113.8",50000,true,true,false,discovery);
+                byte[] withPort=(byte[])discovery.Clone();
+                BinaryPrimitives.WriteUInt32BigEndian(withPort.AsSpan(4),0x12345678);
+                Expect("203.0.113.8",50000,true,true,dc,withPort);
+                BinaryPrimitives.WriteUInt16BigEndian(withPort.AsSpan(72),50001);
+                foreach(int port in new[]{19294,19344,50000,50100})
+                    Expect("203.0.113.8",port,true,true,dc,withPort);
+                Expect("203.0.113.8",50000,false,true,false,withPort);
+                Expect("203.0.113.8",50101,true,true,false,withPort);
+                for(int offset=8;offset<72;offset++){
+                    withPort[offset]=1;
+                    Expect("203.0.113.8",50000,true,true,false,withPort);
+                    withPort[offset]=0;
+                }
                 expanded+=samples-before;
                 samples=before;
                 check(true,$"driver scope mask {mask} and disabled services");
             }
             int exact=0;
-            var endpoints=Enumerable.Range(1,CaptureScope.Limit).Select(i=>IPAddress.Parse(i%2==0?"142.251.155."+i:"2a00:1450::"+i)).ToArray();
+            var endpoints=Enumerable.Range(1,96).Select(i=>IPAddress.Parse(i%2==0?"142.251.155."+i:"2a00:1450::"+i)).ToArray();
             string strict=await Generated(new[]{0,0,0},CaptureScope.Video(endpoints));
             foreach(var ip in endpoints.Select(a=>a.ToString()).Concat(new[]{"142.251.155.119","142.251.155.120","142.250.27.84","142.250.102.102","2a00:1450::110","172.217.113.4"})){
                 bool included=endpoints.Contains(IPAddress.Parse(ip));
@@ -213,6 +250,49 @@ internal static class DriverScopeTests {
                 if(Match(eval,strict,ip,443,true,false,Array.Empty<byte>(),true)!=included)throw new IOException("Wrong initial SYN "+ip);
                 exact++;
             }
+            // Run real compiled filters. A full table must not be collapsed
+            // into a subnet. Verify every member and excluded neighbours.
+            var full=Enumerable.Range(1,CaptureScope.Limit).Select(i=>IPAddress.Parse($"142.251.{110+i/240}.{i%240+1}")).ToArray();
+            var isolatedIps=full.TakeLast(VideoEndpoints.LiveLimit).ToArray();
+            var additional=Enumerable.Range(1,DiscordAddresses.Limit).Select(i=>IPAddress.Parse("93.184.215."+i)).ToArray();
+            var splitPlans=EngineGroup.Plans([0,0,0],7,CaptureScope.Video(full),isolatedIps,additional);
+            var priorPlans=EngineGroup.Plans([0,0,0],7,CaptureScope.Video(full.Except(isolatedIps)),[],additional);
+            check(priorPlans.SequenceEqual(splitPlans.SkipLast(1))&&splitPlans.Select(p=>p.Slot).Distinct().Count()==splitPlans.Length,
+                "passive handoff leaves confirmed media, voice and Telegram workers running");
+            var changedDiscord=EngineGroup.Plans([0,0,0],7,CaptureScope.Video(full),isolatedIps,additional[..2]);
+            check(splitPlans.Where(p=>p.Slot!=EngineGroup.ExtraSlot).SequenceEqual(changedDiscord.Where(p=>p.Slot!=EngineGroup.ExtraSlot)),
+                "Discord DNS changes do not restart voice, Telegram or YouTube");
+            int members=0;
+            foreach(var plan in splitPlans){
+                await Engine.Validate(plan.Args);
+                var rule=plan.Args.Split("--wf-raw=\"")[1].Split('"')[0];
+                if(!compile(rule,0,IntPtr.Zero,0,IntPtr.Zero,IntPtr.Zero))throw new IOException("Filter too large");
+                if(plan.Slot==0){
+                    if(Match(eval,rule,additional[0].ToString(),443,true,false))throw new IOException("Unexpected core address");
+                    continue;
+                }
+                if(plan.Slot==EngineGroup.ExtraSlot){
+                    if(plan.Args.Contains("discord_ip_discovery")||Match(eval,rule,"162.159.135.232",443,true,false))
+                        throw new IOException("Extra slot includes unrelated Discord rules");
+                    foreach(var extraIp in additional.Select(x=>x.ToString())){
+                        if(!Match(eval,rule,extraIp,443,true,false)||Match(eval,rule,extraIp,8443,true,false)||
+                           Match(eval,rule,extraIp,53,true,true))throw new IOException("Discord supplemental endpoint");
+                    }
+                    if(Match(eval,rule,"93.184.215.25",443,true,false))throw new IOException("Discord neighbour");
+                }else{
+                    var inPlan=System.Text.RegularExpressions.Regex.Matches(rule,@"remoteAddr==([0-9.]+)")
+                        .Select(m=>m.Groups[1].Value).ToHashSet();
+                    foreach(var address in full.Where(x=>inPlan.Contains(x.ToString()))){
+                        if(!Match(eval,rule,address.ToString(),443,true,false)||
+                           Match(eval,rule,address.ToString(),443,true,true)==isolatedIps.Contains(address))
+                            throw new IOException("YouTube supplemental endpoint");
+                        members++;
+                    }
+                }
+                if(Match(eval,rule,"142.251.110.251",443,true,false)||Match(eval,rule,"142.251.112.250",443,true,true))
+                    throw new IOException("Unexpected YouTube neighbour");
+            }
+            check(members==full.Length,"640 exact YouTube addresses and 24 Discord additions, no adjacent IPs");
             var publicIp=IPAddress.Parse("93.184.216.34");
             var node=VideoNode.Verify("rr2---sn-1234-ab.googlevideo.com",publicIp,[publicIp])!;
             string edge=await Generated(new[]{-1,0,-1},CaptureScope.Video([],[node]));

@@ -10,7 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 namespace EchiZAP;
 
-internal sealed class DnsPool:IDisposable {
+internal sealed partial class DnsPool:IDisposable {
     internal sealed class Server(string name,Func<string,int,CancellationToken,Task<DnsMessage.Answer>> query){
         internal readonly string Name=name;
         internal readonly Func<string,int,CancellationToken,Task<DnsMessage.Answer>> Query=query;
@@ -30,12 +30,12 @@ internal sealed class DnsPool:IDisposable {
     static long Now=>Environment.TickCount64;
     internal DnsPool(params Server[] tests){
         servers=tests.Length>0?tests:new[]{
-            Provider("Google","dns.google","8.8.8.8"),
             Provider("Cloudflare","cloudflare-dns.com","1.1.1.1"),
             Provider("Quad9","dns.quad9.net","9.9.9.9")
         };
     }
-    Server Provider(string label,string name,string ip){
+    Server Provider(string label,string name,string ip)=>Provider(label,name,ip,clients);
+    internal static Server Provider(string label,string name,string ip,List<HttpClient> clients){
         // Numeric bootstrap on the physical link. The HTTPS URI retains the provider
         // hostname for SNI and normal certificate verification. No DNS recursion.
         var http=new HttpClient(new SocketsHttpHandler{
@@ -147,15 +147,25 @@ internal sealed class DnsPool:IDisposable {
             throw new IOException("DoH unavailable");
         }finally{lock(gate)pending.Remove(key);}
     }
-    internal async Task<IPAddress[]> VideoHint(string host,CancellationToken ct){
-        async Task<IPAddress[]> Read(Server s){
+    internal async Task<DnsMessage.Answer> VideoAnswer(string host,CancellationToken ct){
+        ct.ThrowIfCancellationRequested();
+        if(!VideoNode.MediaHost(host))return new([],0);
+        async Task<DnsMessage.Answer> Read(Server s){
             using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct,life.Token);
             stop.CancelAfter(1700);
-            try{return (await s.Query(host,1,stop.Token).ConfigureAwait(false)).Ips;}
-            catch{return [];}
+            try{return await s.Query(host,1,stop.Token).ConfigureAwait(false);}
+            catch{return new([],0);}
         }
-        var groups=await Task.WhenAll(servers.Where(s=>s.Name is "Cloudflare" or "Quad9").Select(Read)).ConfigureAwait(false);
-        return groups.SelectMany(x=>x).Distinct().Where(ip=>CaptureScope.IsGoogle(ip)||groups.Count(g=>g.Contains(ip))>=2).ToArray();
+        // A provider cache outside Google needs two independent, current answers.
+        // Never combine one resolver's old answer with a different resolver's new one.
+        var groups=await Task.WhenAll(servers.Where(s=>s.Name is "Cloudflare" or "Quad9")
+            .DistinctBy(s=>s.Name).Select(Read)).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var fresh=groups.Where(g=>g.Seconds>0).ToArray();
+        var ips=fresh.SelectMany(g=>g.Ips).Distinct().Where(ip=>PublicNode.Public(ip)&&
+            (CaptureScope.IsGoogle(ip)||fresh.Count(g=>g.Ips.Contains(ip))>=2)).ToArray();
+        if(ips.Length==0)return new([],0);
+        return new(ips,fresh.Where(g=>g.Ips.Any(ips.Contains)).Min(g=>g.Seconds));
     }
     internal Task<IPAddress[]> Lookup(string host,int type,CancellationToken ct){
         ct.ThrowIfCancellationRequested();
@@ -172,12 +182,14 @@ internal sealed class DnsPool:IDisposable {
     }
 }
 
-internal static class SecureDns {
+internal static partial class SecureDns {
     static volatile DnsPool? pool;
     internal static bool Protected=>pool!=null;
     internal static string Status=>pool?.Status??Ui.L("DNS Windows","Windows DNS");
-    internal static Task<IPAddress[]> VideoHint(string host,CancellationToken ct)=>
-        pool?.VideoHint(host,ct)??Task.FromResult(Array.Empty<IPAddress>());
+    internal static Task<DnsMessage.Answer> VideoAnswer(string host,CancellationToken ct)=>
+        pool?.VideoAnswer(host,ct)??Task.FromResult(new DnsMessage.Answer([],0));
+    internal static async Task<IPAddress[]> VideoHint(string host,CancellationToken ct)=>
+        (await VideoAnswer(host,ct).ConfigureAwait(false)).Ips;
     internal static void Configure(bool enabled){
         var old=Interlocked.Exchange(ref pool,enabled?new DnsPool():null);
         old?.Dispose();

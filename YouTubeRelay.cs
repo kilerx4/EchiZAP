@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -22,53 +23,111 @@ internal sealed class YouTubeRelay : IDisposable {
     readonly CancellationTokenSource life=new();
     CancellationTokenSource session=new();
     readonly object gate=new();
-    readonly System.Collections.Generic.Dictionary<IPAddress,(int Step,long Until)> attempts=new();
-    long dataAt,failAt;
+    Recovery recovery=new();
     long mediaBytes;
     internal long MediaBytes=>Interlocked.Read(ref mediaBytes);
-    int failed;
-    internal int TransferState{
-        get{lock(gate){
-            var now=Environment.TickCount64;
-            if(dataAt!=0&&now-dataAt<12000)return 1;
-            return failed>=2&&now-failAt<15000?-1:0;
-        }}
-    }
-    internal void Disconnect(){
+    internal int TransferState{get{lock(gate)return recovery.Status(Environment.TickCount64);}}
+    volatile bool paused;
+    internal void Resume(){lock(gate)paused=false;}
+    internal void Disconnect(bool pause=false){
         CancellationTokenSource previous;
-        lock(gate){previous=Interlocked.Exchange(ref session,new());attempts.Clear();dataAt=failAt=failed=0;}
+        lock(gate){
+            if(pause&&paused)return;
+            paused=pause;previous=Interlocked.Exchange(ref session,new());
+            // Old transfers can finish while cancellation propagates. Their
+            // measurements belong exclusively to the previous network.
+            recovery=new();
+        }
         previous.Cancel();
     }
-    internal int Next(IPAddress ip,CancellationToken cancel){
-        lock(gate){
-            cancel.ThrowIfCancellationRequested();
-            long now=Environment.TickCount64;
-            var step=attempts.TryGetValue(ip,out var old)&&old.Until>now?old.Step:0;
-            if(attempts.Count>=64&&!attempts.ContainsKey(ip))attempts.Remove(attempts.MinBy(x=>x.Value.Until).Key);
-            attempts[ip]=((step+1)%32,now+60000);
-            return step;
+    // One fixed ordering for each SNI/address pair within a single CONNECT.
+    // A caller without a selector owns its own ordering and receives ordinals.
+    internal sealed class Plan(VideoNode node,long started,int? pinned,int step){
+        internal readonly VideoNode Node=node;
+        internal readonly long Started=started;
+        internal int? First{get;private set;}
+        internal int LastStep{get;private set;}=-1;
+        internal int Profile{get;private set;}
+        internal int Next(int? preferred){
+            if(LastStep<0)First=preferred is >=0?pinned??preferred:preferred;
+            LastStep=step;
+            step=(step+1)%32;
+            if(First is int first)Profile=first<0?-1:MediaPlan(first,LastStep);
+            else Profile=LastStep;
+            return Profile;
         }
     }
-    internal void Observe(IPAddress? ip,int step,bool data,CancellationToken sessionToken){
-        lock(gate){
-            if(sessionToken.IsCancellationRequested||sessionToken.CanBeCanceled&&sessionToken!=session.Token)return;
-            long now=Environment.TickCount64;
-            if(data){
-                dataAt=now;failed=0;
-                if(ip!=null&&attempts.ContainsKey(ip))attempts[ip]=(step,now+60000);
-            }else{
-                failed=now-failAt<15000?failed+1:1;
-                failAt=now;
+    internal enum Transfer { Data, Stall, NoHandshake, AlternateUsed }
+    internal sealed class Recovery {
+        sealed class State {
+            internal int? Pinned;
+            internal int Step,Failed;
+            internal long Until,CoolUntil,DataAt,FailAt,Confirmed,Winner;
+        }
+        readonly Dictionary<VideoNode,State> states=new();
+        long sequence;
+        internal long Start()=>Interlocked.Increment(ref sequence);
+        internal Plan Begin(VideoNode node,long started,long now){
+            lock(states){
+                if(states.TryGetValue(node,out var state)&&state.Until>now)
+                    return new(node,started,state.Pinned,state.Step);
+                return new(node,started,null,0);
+            }
+        }
+        internal int TimeoutMs(VideoNode node,long now){
+            lock(states)return states.TryGetValue(node,out var state)&&state.CoolUntil>now?600:1250;
+        }
+        internal int Status(long now){
+            lock(states){
+                if(states.Values.Any(s=>s.Confirmed!=0&&now-s.DataAt<12000))return 1;
+                return states.Values.Any(s=>s.Failed>=2&&now-s.FailAt<15000)?-1:0;
+            }
+        }
+        internal void Observe(Plan plan,Transfer result,long now){
+            if(plan.LastStep<0)return;
+            lock(states){
+                if(!states.TryGetValue(plan.Node,out var state)){
+                    if(states.Count>=64)states.Remove(states.MinBy(x=>
+                        (x.Value.Winner!=0&&x.Value.Until>now,x.Value.Until)).Key);
+                    states[plan.Node]=state=new();
+                }
+                if(result==Transfer.Data){
+                    state.Confirmed=Start();state.DataAt=now;
+                    state.Failed=0;state.CoolUntil=0;
+                    if(plan.Started<state.Winner&&state.Until>now)return;
+                    state.Winner=plan.Started;
+                    if(plan.Profile<0)return; // A manual choice cannot train auto mode.
+                    state.Pinned=plan.First==null?null:plan.Profile;
+                    state.Step=plan.First==null?plan.LastStep:0;
+                }else{
+                    // Even a connection which was still resolving DNS when data
+                    // arrived cannot cool the node or advance its winning plan.
+                    if(plan.Started<state.Confirmed)return;
+                    // A second address worked: deprioritize the failed candidate
+                    // without calling the entire CONNECT a stalled transfer.
+                    if(result!=Transfer.AlternateUsed){
+                        state.Failed=now-state.FailAt<15000?state.Failed+1:1;
+                        state.FailAt=now;
+                    }
+                    if(result!=Transfer.Stall)state.CoolUntil=now+20000;
+                    if(plan.Profile<0)return;
+                    if(state.Until<=now)state.Pinned=null;
+                    state.Step=(plan.LastStep+1)%32;
+                }
+                state.Until=now+60000;
             }
         }
     }
     readonly Func<int,int,bool> trusted;
     readonly Func<string,IPAddress,VideoNode?,int,CancellationToken,Task<Socket>> connect;
+    readonly Func<VideoNode,CancellationToken,Task<int>>? prefer;
     readonly SemaphoreSlim capacity=new(64);
+    internal static int Preferred(MediaChoice choice,VideoNode node,int mode)=>
+        mode==0?choice.Find(node,Ranking.Now)??27:-1;
     internal static int MediaPlan(int first,int retry){
         if(retry==0)return first;
         int n=0;
-        foreach(int id in new[]{27,5,13,6,0,10,14,30,19,3,7}.Concat(Enumerable.Range(0,32)).Distinct())
+        foreach(int id in new[]{27,13,0,5,30,15,4,3,9,12,14,29}.Concat(Enumerable.Range(0,32)).Distinct())
             if(id!=first&&++n==retry)return id;
         return first;
     }
@@ -79,8 +138,9 @@ internal sealed class YouTubeRelay : IDisposable {
         return $"http://127.0.0.1:{Port}/{playerKey}/{(english?"en":"ru")}/{id}";
     }
     internal string PacUrl=>"data:application/x-ns-proxy-autoconfig;base64,"+Convert.ToBase64String(Encoding.ASCII.GetBytes(Pac(Port)));
-    internal YouTubeRelay(Func<int,int,bool> trusted,Func<string,IPAddress,VideoNode?,int,CancellationToken,Task<Socket>> connect){
-        this.connect=connect;this.trusted=trusted;
+    internal YouTubeRelay(Func<int,int,bool> trusted,Func<string,IPAddress,VideoNode?,int,CancellationToken,Task<Socket>> connect,
+        Func<VideoNode,CancellationToken,Task<int>>? prefer=null){
+        this.connect=connect;this.trusted=trusted;this.prefer=prefer;
         listener.ExclusiveAddressUse=true;listener.Start(32);
         Port=((IPEndPoint)listener.LocalEndpoint).Port;
         _=Task.Run(()=>Accept(life.Token));
@@ -96,9 +156,14 @@ internal sealed class YouTubeRelay : IDisposable {
     }
     async Task Serve(TcpClient client,CancellationToken stop){
         using var c=client;
-        var sessionToken=session.Token;
+        CancellationToken sessionToken;
+        Recovery transfers;
+        lock(gate){sessionToken=session.Token;transfers=recovery;}
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop,sessionToken);
         try{
+            // Keep the existing loopback port stable, but do not perform DNS
+            // or open an upstream while the service or application is paused.
+            if(paused)return;
             timeout.CancelAfter(14000);var ct=timeout.Token;
             c.NoDelay=true;
             var stream=c.GetStream();var buf=new byte[8192];int count=0;
@@ -123,6 +188,7 @@ internal sealed class YouTubeRelay : IDisposable {
             var m=Regex.Match(request,@"\ACONNECT ([a-z0-9.-]{1,253}):443 HTTP/1\.[01]\r\n");
             if(!m.Success||!Allowed(m.Groups[1].Value)||!trusted(((IPEndPoint)c.Client.RemoteEndPoint!).Port,Port))return;
             string host=m.Groups[1].Value;
+            var started=transfers.Start();
             await stream.WriteAsync("HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray(),ct);
             byte[] header=new byte[5];await stream.ReadExactlyAsync(header,ct);
             int size=header[3]*256+header[4];
@@ -137,41 +203,49 @@ internal sealed class YouTubeRelay : IDisposable {
                 try{
                     using var dns=CancellationTokenSource.CreateLinkedTokenSource(ct);
                     dns.CancelAfter(650);
-                    var local=await Dns.GetHostAddressesAsync(host+".",AddressFamily.InterNetwork,dns.Token);
+                    var local=await SecureDns.VideoHint(host,dns.Token);
                     targets.AddRange(local.Where(a=>!CaptureScope.IsGoogle(a)&&VideoNode.Verify(host,a,answers)!=null));
                 }catch(Exception e) when(e is SocketException or OperationCanceledException){ct.ThrowIfCancellationRequested();}
             }
             // Only retry the initial ClientHello, never application data.
             NetworkStream? ready=null;
-            IPAddress? selected=null;int selectedStep=0;
+            Plan? selected=null;
             byte[] first=new byte[6];
-            var choices=targets.Distinct().Take(3).ToArray();
+            long now=Environment.TickCount64;
+            var choices=targets.Distinct().Select(ip=>(Ip:ip,Node:media?VideoNode.Verify(host,ip,answers):null))
+                .Where(x=>!media||x.Node!=null)
+                .OrderByDescending(x=>x.Node==null?4500:transfers.TimeoutMs(x.Node,now)).Take(3)
+                .Select(x=>(x.Ip,Plan:x.Node==null?null:transfers.Begin(x.Node,started,now))).ToArray();
             for(int retry=0;retry<(media&&choices.Length>0?3:choices.Length);retry++){
-                var ip=choices[retry%choices.Length];
+                var (ip,plan)=choices[retry%choices.Length];
                 ct.ThrowIfCancellationRequested();
                 using var attempt=CancellationTokenSource.CreateLinkedTokenSource(ct);
                 // The web player abandoned stalled POSTs after 5.4s. Leave room for DNS and all three handshakes.
-                attempt.CancelAfter(media?1250:4500);
+                attempt.CancelAfter(plan==null?4500:transfers.TimeoutMs(plan.Node,Environment.TickCount64));
                 NetworkStream? candidate=null;
                 try{
-                    var node=media?VideoNode.Verify(host,ip,answers):null;
-                    int step=node==null?retry:Next(ip,ct);
-                    candidate=new NetworkStream(await connect(host,ip,node,step,attempt.Token),true);
+                    int? seed=plan is {LastStep:<0}&&prefer!=null?await prefer(plan.Node,attempt.Token):null;
+                    attempt.Token.ThrowIfCancellationRequested();
+                    int profile=plan?.Next(seed)??retry;
+                    candidate=new NetworkStream(await connect(host,ip,plan?.Node,profile,attempt.Token),true);
                     await candidate.WriteAsync(hello,attempt.Token);
                     await candidate.ReadExactlyAsync(first,attempt.Token);
                     if(first[0]!=22||first[1]!=3||first[5]!=2)continue;
-                    ready=candidate;selected=ip;selectedStep=step;
+                    ready=candidate;selected=plan;
                     break;
                 }catch(Exception e) when(e is IOException or SocketException or OperationCanceledException){ct.ThrowIfCancellationRequested();}
                 finally{if(ready==null)candidate?.Dispose();}
             }
-            if(ready==null){if(media&&choices.Length>0)Observe(null,0,false,sessionToken);return;}
+            foreach(var choice in choices)
+                if(choice.Plan is {} missed&&missed!=selected)
+                    transfers.Observe(missed,ready==null?Transfer.NoHandshake:Transfer.AlternateUsed,Environment.TickCount64);
+            if(ready==null)return;
             using var upstream=ready;
             await stream.WriteAsync(first,ct);
             timeout.CancelAfter(Timeout.Infinite);
             async Task Copy(Stream from,Stream to){
                 long total=0,start=Environment.TickCount64,last=0;
-                bool measure=media&&from==upstream;
+                bool measure=selected!=null&&from==upstream;
                 try{
                     if(!measure){await from.CopyToAsync(to,65536,ct);return;}
                     var buffer=System.Buffers.ArrayPool<byte>.Shared.Rent(65536);
@@ -182,12 +256,13 @@ internal sealed class YouTubeRelay : IDisposable {
                             total+=count;Interlocked.Add(ref mediaBytes,count);
                             long now=Environment.TickCount64;
                             if(total>=65536&&(last==0||now-last>=2000)){
-                                Observe(selected,selectedStep,true,sessionToken);last=now;
+                                transfers.Observe(selected!,Transfer.Data,now);last=now;
                             }
                         }
                     }finally{System.Buffers.ArrayPool<byte>.Shared.Return(buffer,true);}
                 }finally{
-                    if(measure&&total<16384&&Environment.TickCount64-start>=4000)Observe(null,0,false,sessionToken);
+                    if(measure&&total<16384&&Environment.TickCount64-start>=4000)
+                        transfers.Observe(selected!,Transfer.Stall,Environment.TickCount64);
                     timeout.Cancel();
                 }
             }

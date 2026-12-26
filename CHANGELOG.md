@@ -2,6 +2,14 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.8.3 · Windows · предварительный выпуск / preview
+
+[Windows x64 EXE](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.3/EchiZAP.exe) · [Изменения и ограничения · Changes and limitations](releases/v2.8.3.md)
+
+YouTube в открытых вкладках Яндекса, быстрая смена каналов Discord и раздельная проверка медиа Telegram.
+
+YouTube recovery in Yandex tabs, Discord channel switching and independent Telegram media checks.
+
 ## 2.8.1 · Windows
 
 [2.8.1 · RU / EN](releases/v2.8.1.md) — Discord UDP, YouTube, Yandex Browser.

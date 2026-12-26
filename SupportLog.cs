@@ -14,7 +14,7 @@ namespace EchiZAP;
 // Closed schema. No URLs, adapter names, IPs, user identifiers, free text or exception messages.
 internal enum Area { App, Discord, YouTube, Telegram, Voice, Engine }
 internal enum ActionKind { Start, Exit, Pause, Resume, Network, Mode, Probe, Candidate, Switch, VoiceStats,
-    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool, Update, ProbeStages, CandidateStages, DiscordStart, FullCheck, FullCandidate, VoiceDiscovery, VideoWindow, VoicePackets, VoiceResult, BrowserMedia }
+    ProxyState, Connection, Route, Timing, Fault, Restart, Settings, Vpn, Media, Crash, Pool, Update, ProbeStages, CandidateStages, DiscordStart, FullCheck, FullCandidate, VoiceDiscovery, VideoWindow, VoicePackets, VoiceResult, BrowserMedia, BrowserPackets }
 internal enum Outcome { Ok, Failed, Slow, Unverified, Timeout, Dns, Tls, Tcp, Http, WebSocket, NoReply, NoNetwork,
     Auto, Manual, Off, Backup, Faster, Waiting, Connected, Receiving, Stalled, Split, Direct, Tunnel, Unknown,
     Access, Storage, Busy, Cancelled, Partial }
@@ -189,9 +189,12 @@ internal sealed class SupportLog {
                 info.WriteLine("Discord: API or app page (slower or failed), gateway. YouTube: site, CDN. Telegram: DC2, DC4.");
                 info.WriteLine("DiscordStart: A = verified page and script, B = verified gateway. Connected here means probes only. Stalled = client startup delayed.");
                 info.WriteLine("Switch: Profile = new, A = previous, B = optional Telegram DC. Negative DC = media.");
+                info.WriteLine("BrowserPackets: A = QUIC (1) or TCP (0), B = packets of at least 1 KiB in up to 5.2s, capped at 32 (-1 if unavailable). No payloads. Does not prove playback.");
                 info.WriteLine("VoiceStats: RTT, loss in tenths of a percent, RTT variation, jitter buffer. No audio.");
                 info.WriteLine("ProxyState: sessions, first connection setup time of latest route, reused sockets, incoming data seen.");
                 info.WriteLine("Connection / Route: A = DC, B = elapsed ms. Telegram profile 1 = WS, 2 = main WS, 3 = WS DNS, 4 = TCP, 5 = public MTProxy.");
+                info.WriteLine("Connection: B = open time, C = first reply after first packet (ms), D = warm socket (1).");
+                info.WriteLine("VoiceDiscovery: Profile = actual UDP profile, A = initial profile when observed.");
                 info.WriteLine("Pool: discovered, tested in batch, available, retired. No proxy credentials.");
                 info.WriteLine("Timing: A = DC, B = TCP, C = TLS, D = WS, E = reply. Failure B = total elapsed.");
                 info.WriteLine("Settings: A = low traffic, B = notifications, C = tray on startup. Since Windows 2.4.1 D = executable (1 standard, 2 copy, 0 unsupported), E = secure DNS. Mode: 0 = off or auto, see Status.");

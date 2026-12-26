@@ -8,6 +8,55 @@ using System.Collections.Generic;
 namespace EchiZAP;
 static class Tests{
     public static string Log=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EchiZAP","test.log");
+    // Only the diagnostic process can select a strategy. Do not write active.cfg,
+    // start a desktop client, or persist diagnostic results in the user's rankings.
+    public static async Task Links(bool extended){
+        Directory.CreateDirectory(Options.Home);
+        using var output=new StreamWriter(Path.Combine(Options.Home,"link-test.log")){AutoFlush=true};
+        try{
+            var wire=Wire.Detect()??throw new IOException("No direct adapter");
+            if(System.Diagnostics.Process.GetProcessesByName("winws2").Length!=0)throw new IOException("Busy");
+            Engine.Install();
+            using var engine=new EngineGroup();
+            var resolver=new VideoEndpoints();
+            var snapshot=await resolver.Refresh(true,true);
+            wire=wire with{Video=snapshot.Target};
+            output.WriteLine($"mediaTarget={wire.Video!=null} scope={snapshot.Scope!="false"} browserHints={resolver.DiagnosticNodes.Length}");
+            var rules=EngineGroup.Plans([0,0,-1],wire.Index,snapshot.Scope).Select(p=>
+                p with{Args=p.Args.Split(" --new ")[0].Replace("--lua-init=@pulse.lua","--lua-init=pl_selftest=true --lua-init=@pulse.lua")}).ToArray();
+            if(rules.Any(p=>!p.Args.EndsWith("pl_select:key=test",StringComparison.Ordinal)))throw new IOException("Non-probe profile");
+            await engine.Switch(rules);
+            output.WriteLine("Lua policies loaded");
+            int round=0;
+            foreach(var pair in new[]{(22,13),(0,0),(22,13)}){
+                var dc=DiscordProbe.Run(wire,pair.Item1,round++,default);
+                var yt=Probes.Matched(1,wire,pair.Item2,false);
+                var checks=await Task.WhenAll(dc,yt);
+                for(int i=0;i<2;i++){
+                    var r=checks[i];
+                    output.WriteLine($"{(i==0?"Discord":"YouTube")} profile={(i==0?pair.Item1:pair.Item2)+1} verified={r.Verified} ok={r.Ok} full={r.Full} media={r.MediaChecked} front={r.Front.Ms} data={r.Data.Ms} tls={r.Stages?.Tls} confirmed={r.Stages?.Confirmed}");
+                }
+                if(checks.Any(r=>r.RateLimited)){output.WriteLine("RATE LIMITED");return;}
+                await Task.Delay(1500);
+            }
+            var nodes=resolver.DiagnosticSample(snapshot.Target);
+            async Task<bool> Probe(VideoNode node,int index,int id){
+                var w=wire with{Candidate=id,Ports=new(),Progress=new()};
+                long before=Environment.TickCount64;
+                using var bound=new System.Threading.CancellationTokenSource(2500);
+                var r=await Probes.Check(w,"https://"+node.Host+"/generate_204",node.Address,bound.Token);
+                await Task.Delay(100);
+                bool seen=w.Ports.Any(p=>Engine.Seen(p,before));
+                lock(output)output.WriteLine($"video={index} profile={id+1} google={CaptureScope.IsGoogle(node.Address)} seen={seen} TLS={w.Progress.Tls} ms={r.Ms} error={r.Error}");
+                return r.Error=="HTTP 429";
+            }
+            if(nodes.Length>0)foreach(var id in new[]{0,13,27,5,30,15,6,31}.Concat(Enumerable.Range(0,32)).Distinct().Take(extended?32:4)){
+                if((await Task.WhenAll(nodes.Select((n,i)=>Probe(n,i,id)))).Any(x=>x)){output.WriteLine("RATE LIMITED");return;}
+                await Task.Delay(500);
+            }
+            output.WriteLine("DONE");
+        }catch(Exception e){output.WriteLine("FAIL "+e.GetType().Name);Environment.ExitCode=1;}
+    }
     public static async Task VerifyBest(){
         string folder=Path.GetDirectoryName(Log)!;Directory.CreateDirectory(folder);
         string file=Path.Combine(folder,"round2.log");File.WriteAllText(file,"");
@@ -25,7 +74,7 @@ static class Tests{
                 Print($"{i+1} {r[0].Ms} {r[1].Ms} {r[0].Verified} {r[1].Verified}");
                 if(r.Any(x=>x.RateLimited))break;
                 log.Sets[0].RecordDiscord(i,r[0],false);
-                log.Sets[1].Add(i,r[1].Verified?r[1].Ms:-2,false);
+                if(r[1].MediaChecked)log.Sets[1].Add(i,r[1].Verified?r[1].Ms:-2,false);
                 await Task.Delay(1500);
             }
             log.Sets[0].SelectDiscord(log.Sets[0].Winner,false,Ranking.Now);
@@ -58,7 +107,7 @@ static class Tests{
                 if(pid!=engine.Pid)throw new IOException("unexpected PID");
                 if(r.Any(x=>x.RateLimited))break;
                 log.Sets[0].RecordDiscord(i,r[0],false);
-                log.Sets[1].Add(i,r[1].Verified?r[1].Ms:-2,false);
+                if(r[1].MediaChecked)log.Sets[1].Add(i,r[1].Verified?r[1].Ms:-2,false);
                 await Task.Delay(1300);
             }
             log.Sets[0].SelectDiscord(log.Sets[0].Winner,false,Ranking.Now);
@@ -89,7 +138,7 @@ static class Tests{
             var v=new Voice();
             v.ConsumeMain("[RTCConnection(1, default)] RTC connection state: RTC_CONNECTING => RTC_CONNECTED",t);
             v.ConsumeRtc("[default] Inbound stats for user: 1, audio ssrc: 2, packets received: 5, lost: 0, audio frames normal: 7",t);
-            v.Inspect(t);Assert(v.Status.Contains("аудиокадры"),"voice");
+            v.Inspect(t);Assert(v.Heard&&v.Live&&!v.Silent,"voice");
             v.ConsumeRtc("[default] Outbound audio stats packets sent: 200, packets failed to send: 0",t.AddSeconds(60));
             v.Inspect(t.AddSeconds(61));Assert(v.CanSwitch,"stalled voice");v.Switched();
             v.Inspect(t.AddSeconds(62));Assert(!v.CanSwitch,"no repeat on silence");

@@ -33,6 +33,7 @@ internal record Wire(string Name,int Index,IPAddress Address)
 #endif
 #if ECHIZAP_WINDOWS
     internal VideoNode? Video{get;init;}
+    internal int? MediaCandidate{get;init;}
 #endif
     public int Candidate {get;init;}=-1;
     internal ProbeProgress? Progress{get;init;}
@@ -99,6 +100,7 @@ internal record Sample(int Ms,string Error=""){
 internal record Report(Sample Front,Sample Data,string First,string Second,bool Verified=true){
     internal bool Full{get;init;}
     internal bool MediaChecked{get;init;}
+    internal int? MediaProfile{get;init;}
     internal bool RateLimited=>Front.Error is "HTTP 429" or "WS 429"||Data.Error is "HTTP 429" or "WS 429";
     internal ProbeStages? Stages{get;init;}
     public bool Ok=>Front.Ok && Data.Ok;
@@ -190,7 +192,7 @@ internal static class Probes{
 #if ECHIZAP_WINDOWS
             var node=wire.Video;
             var media=node==null?Check(wire,"https://redirector.googlevideo.com/"):
-                Check(wire,"https://"+node.Host+"/generate_204",node.Address);
+                Check(wire.MediaCandidate is int id?wire with{Candidate=id}:wire,"https://"+node.Host+"/generate_204",node.Address);
 #else
             var media=Check(wire,"https://redirector.googlevideo.com/");
 #endif
@@ -199,7 +201,7 @@ internal static class Probes{
             bool api=checks[0].Ok&&(!checks[2].Ok||checks[2].Ms>=checks[0].Ms);
 #if ECHIZAP_WINDOWS
             return new Report(api?checks[2]:checks[0],checks[1],api?"API":Ui.L("Сайт","Site"),
-                node==null?Ui.L("Редирект","Redirect"):Ui.L("Видеосервер","Video server")){MediaChecked=node!=null};
+                node==null?Ui.L("Редирект","Redirect"):Ui.L("Видеосервер","Video server")){MediaChecked=node!=null,MediaProfile=node==null?null:wire.MediaCandidate??wire.Candidate};
 #else
             return new(api?checks[2]:checks[0],checks[1],api?"YT API":"YouTube","CDN • TLS");
 #endif
@@ -216,181 +218,6 @@ internal static class Probes{
 internal class Policy{
     public int Profile,Mode; // 0 auto, -1 disabled, positive manual
     public int Effective=>Mode switch{0=>Profile,-1=>-1,_=>Mode-1};
-}
-internal sealed class Voice{
-    static readonly string Folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"discord","logs");
-    sealed class Tail(string file){
-        long pos=-1; DateTime created;
-        public IEnumerable<string> Lines(){
-            string p=Path.Combine(Folder,file); if(!File.Exists(p))yield break;
-            using var f=new FileStream(p,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
-            var birth=File.GetCreationTimeUtc(p);
-            if(f.Length<pos||pos<0||created!=birth){pos=Math.Max(0,f.Length-260000);created=birth;}
-            if(f.Length==pos)yield break;
-            f.Position=Math.Max(pos,f.Length-350000);
-            using var reader=new StreamReader(f);
-            string? line;
-            while((line=reader.ReadLine())!=null)yield return line;
-            pos=f.Position;
-        }
-    }
-    readonly Tail main=new("renderer_js.log"), rtc=new("discord-webrtc_0");
-    static readonly Regex rx=new(@"audio ssrc: (\d+), packets received: (\d+), lost: (-?\d+), audio frames normal: (\d+)");
-    static readonly Regex send=new(@"packets sent: (\d+).*packets failed to send: (\d+)");
-    readonly Dictionary<string,(int pkt,int normal,int lost)> counters=new();
-    DateTime connected,stats,lastRx,lastAudio,trying,gateFail,switched,highSince,now;
-    int tx,failed,sendAtRx,wsErrors; DateTime sendFailure;
-    public bool Live,Stall,Issue,VoiceBad,CanSwitch,Silent;
-    DateTime launching,routeFailed,ended,discoveryStart;
-    DateTime unconfirmed;
-    internal void Unconfirmed(){unconfirmed=routeFailed;switched=now;Inspect(now);}
-    internal bool Applied(DateTime receipt,int reported,int selected)=>
-        RetryRoute&&discoveryStart!=default&&discoveryStart<=routeFailed&&
-        routeFailed-discoveryStart<=TimeSpan.FromSeconds(15)&&
-        receipt>=discoveryStart.AddMilliseconds(-150)&&receipt<=routeFailed.AddMilliseconds(200)&&
-        reported==selected+1;
-    internal bool NoRoute=>!Live&&routeFailed!=default&&(now-routeFailed).TotalSeconds is >=0 and <12;
-    internal bool RetryRoute=>NoRoute&&routeFailed>switched&&(now-switched).TotalSeconds>=3;
-    public bool Launching=>launching!=default&&now>=launching&&(now-launching).TotalMinutes<8;
-    public bool LaunchStalled=>Launching&&(now-launching).TotalSeconds>18;
-    public string Status=Ui.L("Вне звонка","No active call");
-    public int Rtt;
-    public DateTime Connected=>connected;
-    public double Loss{get;private set;}
-    public double Variation{get;private set;}
-    int incoming,missing,lossSeries; DateTime lastLoss;
-    public bool Fresh=>Live && (now-stats).TotalSeconds<27;
-    public bool Heard=>Fresh && (now-lastAudio).TotalSeconds<20;
-    public int JitterBuffer{get;private set;}
-    public string Quality=>Fresh?Ui.L($"RTT {Rtt} мс   ·   разброс {Variation:F0} мс   ·   потери {Loss:F1}%   ·   буфер {JitterBuffer} мс",$"RTT {Rtt} ms   ·   variation {Variation:F0} ms   ·   loss {Loss:F1}%   ·   buffer {JitterBuffer} ms"):Ui.L("Здесь появятся данные при входе в голосовой канал.","Voice metrics will appear when you join a call.");
-
-    public void Switched(){switched=now;gateFail=default;wsErrors=0;highSince=default;}
-    static DateTime Time(string line)=>line.Length>24 && DateTime.TryParseExact(line.Substring(1,23),"yyyy-MM-dd HH:mm:ss.fff",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var t)?t:default;
-    public void ConsumeMain(string line,DateTime t){
-        if(line.Contains("splashScreenPreload: onStateUpdate")&&line.Contains("\"launching\""))launching=t;
-        if(line.Contains("[GatewaySocket]")){
-           if(line.Contains("[READY]")||line.Contains("[RESUMED]"))launching=default;
-           if(line.Contains("[CONNECTED]")||line.Contains("[RESUMED]")||line.Contains("[READY]")){gateFail=default;wsErrors=0;}
-           else if(line.Contains("[WS CLOSED]")||line.Contains("[CONNECT]")){
-               if(gateFail==default)gateFail=t; wsErrors++;
-           }
-        }
-        if(!line.Contains(", default)] RTC connection state:"))return;
-        if(line.EndsWith("=> RTC_CONNECTING"))discoveryStart=t;
-        if(line.EndsWith("=> RTC_CONNECTED")){
-            routeFailed=default;Live=true;connected=t;lastRx=t;lastAudio=stats=trying=highSince=sendFailure=default;Rtt=tx=sendAtRx=failed=JitterBuffer=lossSeries=incoming=missing=0;lastLoss=default;Variation=Loss=0;counters.Clear();
-        }else if(line.EndsWith("=> DISCONNECTED")||line.EndsWith("=> RTC_DISCONNECTED")){
-            ended=t;Live=false;trying=default;stats=default;
-        }else if(line.EndsWith("=> NO_ROUTE")){
-            routeFailed=ended=t;Live=false;trying=stats=default;
-        }else if(trying==default)trying=t;
-    }
-    internal event Action<IPEndPoint,DateTime>? Discovery;
-    internal event Action<bool,int,DateTime>? DiscoveryResult;
-    DateTime nativeAttempt;
-    int echoes;
-    DateTime streamStart,streamFailed,streamHandled;
-    internal bool StreamFailure=>streamFailed!=default&&(now-streamFailed).TotalSeconds is >=0 and <12;
-    internal bool TakeStreamRetry(DateTime receipt,int reported,int selected){
-        if(!StreamFailure||streamFailed<=streamHandled||streamStart==default||
-           streamStart>streamFailed||(streamFailed-streamStart).TotalSeconds>15||
-           receipt<streamStart.AddMilliseconds(-150)||receipt>streamFailed.AddMilliseconds(200)||
-           reported!=selected+1||NoRoute)return false;
-        streamHandled=streamFailed;
-        return true;
-    }
-    public void ConsumeRtc(string line,DateTime t){
-        if(line.Contains(", stream)] RTC connection state: ")){
-            if(line.EndsWith("=> RTC_CONNECTING")){streamStart=t;streamFailed=default;}
-            else if(line.EndsWith("RTC_CONNECTING => NO_ROUTE"))streamFailed=t;
-            else if(line.EndsWith("=> RTC_CONNECTED"))streamFailed=streamStart=default;
-            return;
-        }
-        if(line.Contains("udp_socket.cpp:")&&line.Contains("TryConnect: ")){
-            nativeAttempt=default;
-            var match=Regex.Match(line,@"TryConnect: ([0-9.]{7,15}:[0-9]{4,5}) ");
-            if(match.Success&&IPEndPoint.TryParse(match.Groups[1].Value,out var ep)&&
-               PublicNode.Public(ep.Address)&&ep.Port is >=19294 and <=19344 or >=50000 and <=50100)
-            {
-                nativeAttempt=t;echoes=0;
-                Discovery?.Invoke(ep,t);
-            }
-        }else if(nativeAttempt!=default&&line.Contains("udp_socket.cpp:")&&t>=nativeAttempt){
-            if(line.Contains("Sending echo"))echoes++;
-            bool success=line.Contains("ConnectionAttemptFinished: succeeded");
-            if(success||line.Contains("ConnectionAttemptFinished: failed")){
-                if((t-nativeAttempt).TotalSeconds<=10)DiscoveryResult?.Invoke(success,echoes,t);
-                nativeAttempt=default;
-            }else if(line.Contains("Disconnect"))nativeAttempt=default;
-        }
-        if(!line.Contains("[default]") || t<connected || t<=ended)return;
-        // A failed discovery still emits outgoing counters and an RTT of -1.
-        if(!Live){
-            if(trying!=default||!line.Contains("Transport stats")||!Regex.IsMatch(line,@"rtt: [1-9]\d* "))return;
-            Live=true;connected=lastRx=t;routeFailed=default;
-        }
-        if(line.Contains("Inbound stats")){
-            var m=rx.Match(line);if(!m.Success)return;
-            var key=m.Groups[1].Value;
-            int p=int.Parse(m.Groups[2].Value),n=int.Parse(m.Groups[4].Value);
-            counters.TryGetValue(key,out var old);
-            if(p>old.pkt){lastRx=t;sendAtRx=tx;}
-            if(n>old.normal)lastAudio=t;
-            int lost=int.Parse(m.Groups[3].Value);
-            if(p>=old.pkt){incoming+=p-old.pkt;missing+=Math.Max(0,lost-old.lost);}
-            counters[key]=(p,n,lost);stats=t;
-        }else if(line.Contains("Inbound audio delay stats")){
-            var jb=Regex.Match(line,@"jitter buffer: (\d+)");
-            if(jb.Success)JitterBuffer=int.Parse(jb.Groups[1].Value);
-        }else if(line.Contains("Outbound audio stats")){
-            var m=send.Match(line);if(m.Success){
-                tx=int.Parse(m.Groups[1].Value);int current=int.Parse(m.Groups[2].Value);
-                if(current-failed>5)sendFailure=t;failed=current;stats=t;
-            }
-        }else if(line.Contains("Transport stats")){
-            var m=Regex.Match(line,@"rtt: (\d+)");if(m.Success){
-                int ms=int.Parse(m.Groups[1].Value);
-                if(Rtt>0)Variation=.7*Variation+.3*Math.Abs(ms-Rtt);
-                Rtt=ms;
-                if(incoming+missing>0){
-                    Loss=100d*missing/(incoming+missing);
-                    lossSeries=Loss>=8&&incoming+missing>=30?lossSeries+1:0;
-                    lastLoss=t;incoming=missing=0;
-                }
-                if(Rtt>=650){if(highSince==default)highSince=t;}else highSince=default;
-                stats=t;
-            }
-        }
-    }
-    public void Inspect(DateTime at){
-        now=at; bool fresh=now-stats<TimeSpan.FromSeconds(26);
-        bool waiting=trying!=default && (now-trying).TotalSeconds is >35 and <130;
-        bool gate=wsErrors>1 && (now-gateFail).TotalSeconds is >30 and <150;
-        Silent=Live && fresh && counters.Count>0 && (now-lastRx).TotalSeconds>=35 && tx-sendAtRx>100;
-        Stall=Live && fresh && ((lossSeries>=2 && (now-lastLoss).TotalSeconds<25) || (highSince!=default && (now-highSince).TotalSeconds>25) || (now-sendFailure).TotalSeconds<24);
-        VoiceBad=NoRoute || waiting || Stall || (Silent && (now-lastRx).TotalSeconds>=55 && switched<connected);
-        Issue=VoiceBad || gate;
-        CanSwitch=NoRoute?RetryRoute:Issue && (now-switched).TotalMinutes>2;
-        Status=waiting?Ui.L("Голос · долгое подключение","Voice · connection delayed"):!Live?(trying!=default?Ui.L("Голос · подключение","Voice · connecting"):Ui.L("Вне звонка","No active call")):
-            !fresh?Ui.L("Голос · нет свежих данных","Voice · no recent data"):Silent?Ui.L("Голос · нет входящих пакетов","Voice · no incoming packets"):
-            (now-lastAudio).TotalSeconds<17?Ui.L("Голос · идут аудиокадры","Voice · receiving audio frames"):Ui.L("Голос · ждём речь","Voice · waiting for speech");
-        if(Launching&&!Live)Status=LaunchStalled?Ui.L("Окно Discord не загрузилось","Discord window delayed"):Ui.L("Ожидание запуска Discord","Waiting for Discord");
-        if(NoRoute)Status=unconfirmed==routeFailed?Ui.L("RTC · модуль не увидел UDP","RTC · engine missed UDP"):Ui.L("RTC · нет ответа UDP","RTC · no UDP response");
-        if(Stall)Status=Ui.L("Голос · сбой передачи","Voice · transport error");
-        if(StreamFailure&&!NoRoute)Status=Ui.L("Трансляция · нет ответа UDP","Stream · no UDP response");
-        if(Live&&fresh&&Rtt>0)Status+="  /  "+Rtt+Ui.L(" мс"," ms");
-    }
-    public void Read(){
-        var at=DateTime.Now;
-        if(!Process.GetProcessesByName("Discord").AnyAndDispose()){
-            Live=Issue=VoiceBad=CanSwitch=Stall=Silent=false;Status=Ui.L("Discord закрыт","Discord is closed");streamStart=streamFailed=routeFailed=launching=trying=gateFail=stats=default;wsErrors=0;return;
-        }
-        try{
-            foreach(var l in main.Lines()){var t=Time(l);if((at-t).TotalMinutes<8)ConsumeMain(l,t);}
-            foreach(var l in rtc.Lines()){var t=Time(l);if((at-t).TotalSeconds<85)ConsumeRtc(l,t);}
-            Inspect(at);
-        }catch{Status=Ui.L("Голос · журнал недоступен","Voice · log unavailable");Issue=VoiceBad=CanSwitch=Silent=false;}
-    }
 }
 internal static class Ext{
     internal static bool AnyAndDispose(this Process[] all){foreach(var p in all)p.Dispose();return all.Length>0;}

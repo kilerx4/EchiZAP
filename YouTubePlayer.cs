@@ -30,21 +30,28 @@ internal static class YouTubePlayer {
 <style>body{margin:0;background:#101014;color:white;font:14px 'Segoe UI',sans-serif}iframe,#p{width:100%;height:100vh;display:block;border:0}a{color:#c6bbff}#help{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none}#help a{pointer-events:auto}#help[hidden]{display:none}</style></head>
 <body><div id="p"></div><div id="help" hidden><a href="https://www.youtube.com/watch?v={{{id}}}" rel="noreferrer">{{{fallback}}}</a></div>
 <script>
-let p,quality='',started=false;
+let p,quality='',started=false,failed=false,retries=0;
 const help=document.getElementById('help');
 function title(){
  const t=Math.floor(p?.getCurrentTime?.()||0),clock=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
  document.title='EchiZAP · YouTube · '+clock+(quality?' · '+quality:'');
 }
+function recoverStart(){
+ if(started||failed||!p||p.getCurrentTime()>0||p.getPlayerState()===2)return;
+ if(retries>=2){help.hidden=false;return}
+ retries++;
+ p.loadVideoById('{{{id}}}');
+ setTimeout(recoverStart,15000);
+}
 function onYouTubeIframeAPIReady(){
  p=new YT.Player('p',{width:1920,height:1080,videoId:'{{{id}}}',playerVars:{origin:location.origin,playsinline:1},events:{
- onReady:()=>{p.mute();p.playVideo();setInterval(title,1000)},
+ onReady:()=>{p.mute();p.playVideo();setInterval(title,1000);setTimeout(recoverStart,15000)},
  onStateChange:e=>{if(e.data===1){started=true;help.hidden=true}},
- onError:()=>{help.hidden=false},
+ onError:()=>{failed=true;help.hidden=false},
  onPlaybackQualityChange:e=>{quality=/^hd\d+$/.test(e.data)?e.data.slice(2)+'p':({large:'480p',medium:'360p',small:'240p',tiny:'144p'}[e.data]||'');title()}
  }});
 }
-setTimeout(()=>{if(!started)help.hidden=false},20000);
+setTimeout(()=>{if(!started)help.hidden=false},50000);
 </script><script src="https://www.youtube.com/iframe_api"></script></body></html>
 """;
         var body=Encoding.UTF8.GetBytes(html);

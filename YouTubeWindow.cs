@@ -8,11 +8,19 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace EchiZAP;
 public partial class Shell {
     YouTubeRelay? youtube;
     string appliedVideo="false";
+    void ResetVideo(){
+        StopTraffic();youtube?.Disconnect(true);
+        mediaChoice.Reset();endpoints=new();appliedVideo=videoScope="false";yandexOnly=appliedOnly=[];
+        nextVideo=default;
+        if(wire!=null)wire=wire with{Video=null};
+        cards[1].Clear();
+    }
     void LaunchYouTube(object sender,RoutedEventArgs e)=>OpenYouTube(null);
     void LaunchVideo(object sender,RoutedEventArgs e){
         if(!CanRelay)return;
@@ -52,8 +60,10 @@ public partial class Shell {
             return;
         }
         try{
-            youtube??=new YouTubeRelay(AntigravityLaunch.BrowserOwner,(host,ip,node,retry,token)=>
-                Dispatcher.InvokeAsync(()=>VideoSocket(ip,node,retry,token)).Task.Unwrap());
+            youtube??=new YouTubeRelay(AntigravityLaunch.BrowserOwner,(host,ip,node,profile,token)=>
+                Dispatcher.InvokeAsync(()=>VideoSocket(ip,node,profile,token),DispatcherPriority.Normal,token).Task.Unwrap(),
+                (node,token)=>Dispatcher.InvokeAsync(()=>YouTubeRelay.Preferred(mediaChoice,node,cards[1].Rule.Mode),
+                    DispatcherPriority.Normal,token).Task);
             using var child=AntigravityLaunch.YouTube(youtube,video);
             Log.Add(ActionKind.VideoWindow,Area.YouTube,Outcome.Waiting);
             Event(Ui.L("YouTube · отдельное окно Яндекс Браузера","YouTube · separate Yandex Browser window"));
@@ -64,7 +74,8 @@ public partial class Shell {
     }
     bool VideoEnabled=>ready&&!preview&&running&&!shutting&&!VpnHold&&wire!=null&&cards[1].Rule.Effective>=0;
     bool CanRelay=>VideoEnabled&&engine.Alive;
-    async Task<Socket> VideoSocket(IPAddress ip,VideoNode? node,int retry,CancellationToken cancel){
+    async Task<Socket> VideoSocket(IPAddress ip,VideoNode? node,int planned,CancellationToken cancel){
+        cancel.ThrowIfCancellationRequested();
         if(!VideoEnabled||!engine.Alive&&!busy)throw new IOException();
         var route=wire!;
         var resolver=endpoints;
@@ -82,9 +93,10 @@ public partial class Shell {
         }
         if(!CanRelay||resolver!=endpoints||!route.SameLink(wire))throw new IOException();
         var rule=cards[1].Rule;
-        // Keep the initial profile independent of page-only benchmark updates.
-        int profile=rule.Mode==0?27:rule.Effective;
-        if(rule.Mode==0&&node!=null)profile=YouTubeRelay.MediaPlan(profile,retry);
+        // The relay chose this exact node's order before the first handshake.
+        // Never learn a manual profile as an automatic choice during a mode change.
+        if(node!=null&&(rule.Mode==0)!=(planned>=0))throw new IOException();
+        int profile=node!=null&&rule.Mode==0?planned:rule.Effective;
         var test=route with{Candidate=profile,Ports=new()};
         var socket=await test.Dial(ip.ToString(),443,cancel).ConfigureAwait(false);
         if(node!=null)Log.Add(ActionKind.VideoWindow,Area.YouTube,Outcome.Tcp,profile+1);

@@ -10,8 +10,36 @@ using System.Windows;
 using static EchiZAP.Ui;
 namespace EchiZAP;
 
+// A recent complete check can put an address first on explicit launch. It
+// never adds an IP, skips a fresh DNS lookup or substitutes for a new check.
+internal sealed class DiscordAddressHints {
+    readonly System.Collections.Generic.Dictionary<(int,bool),(int Adapter,IPAddress Source,IPAddress Target,long Until)> known=new();
+    internal void Remember(Wire wire,int profile,bool gateway,IPAddress ip,bool success,long now){
+        if(profile is <0 or >31||!CaptureScope.IsDiscord(ip))return;
+        var key=(profile,gateway);
+        lock(known){
+            if(success)known[key]=(wire.Index,wire.Address,ip,now+600000);
+            else if(known.TryGetValue(key,out var prior)&&prior.Adapter==wire.Index&&
+                    prior.Source.Equals(wire.Address)&&prior.Target.Equals(ip))known.Remove(key);
+        }
+    }
+    internal IPAddress[] Order(Wire wire,int profile,bool gateway,IPAddress[] dns,long now){
+        lock(known){
+            if(!known.TryGetValue((profile,gateway),out var prior)||prior.Until<=now||
+               prior.Adapter!=wire.Index||!prior.Source.Equals(wire.Address))return dns;
+            return dns.OrderByDescending(ip=>ip.Equals(prior.Target)).ToArray();
+        }
+    }
+}
+
 internal static class DiscordStart {
+    internal static readonly DiscordAddressHints Recent=new();
     internal const string Page="https://discord.com/app",Assets="https://discord.com/assets/";
+    // A media address refresh can replace the engine while a verified
+    // Discord download is still receiving its body. Trust only successful
+    // complete handshakes from the same session, never failures across PIDs.
+    internal static bool AcceptCheck(int before,int after,Report result)=>
+        before>0&&after>0&&(before==after||result is {Full:true,Verified:true,Ok:true});
     static int rotation;
     internal static string? Asset(string html){
         if(!html.Contains("</html>",StringComparison.OrdinalIgnoreCase))return null;
@@ -52,9 +80,9 @@ internal static class DiscordStart {
         var ct=limit.Token;
         var addresses=await Addresses(gateway?"gateway.discord.gg":"discord.com",ct);
         // Try one download at a time. Never start five large transfers in parallel.
-        foreach(var ip in addresses){
+        foreach(var ip in Recent.Order(link,profile,gateway,addresses,Environment.TickCount64)){
             if(ct.IsCancellationRequested)break;
-            var leg=await DiscordProbe.Leg(link,profile,ip,gateway,ct);
+            var leg=await DiscordProbe.Leg(link,profile,ip,gateway,ct,launch:true);
             if(leg.Verified&&leg.Sample.Ok&&!ct.IsCancellationRequested)return ip;
             if(leg.Sample.Error=="HTTP 429")throw new System.Net.Http.HttpRequestException("HTTP 429",null,HttpStatusCode.TooManyRequests);
         }
@@ -67,7 +95,7 @@ public partial class Shell {
     DateTime nextDiscordPage,nextDiscordSpare,discordBackoff,lastDiscordPage;
     CancellationTokenSource? activeDownload,spareDownload;
     void CancelDownloads(){
-        activeDownload?.Cancel();spareDownload?.Cancel();launchLife?.Cancel();
+        addressLife?.Cancel();activeDownload?.Cancel();spareDownload?.Cancel();launchLife?.Cancel();
         nextDiscordPage=nextDiscordSpare=lastDiscordPage=default;
     }
     async Task<Report?> FullDownload(Wire link,int id,bool spare){
@@ -78,9 +106,10 @@ public partial class Shell {
         try{
             int gen=generation,pid=engine.Pid;
             var result=await DiscordProbe.Run(link,id,book.Sets[0].Round(id),life.Token);
-            if(life.IsCancellationRequested||gen!=generation||pid==0||engine.Pid!=pid||!running||shutting||VpnHold||pending)return null;
+            if(life.IsCancellationRequested||gen!=generation||!running||shutting||VpnHold||pending||!link.SameLink(wire))return null;
             var now=DateTime.UtcNow;
             if(result.RateLimited)discordBackoff=now.AddMinutes(3);
+            if(!DiscordStart.AcceptCheck(pid,engine.Pid,result))return null;
             if(!spare){
                 lastDiscordPage=now;
                 if(result.RateLimited)nextDiscordSpare=discordBackoff;

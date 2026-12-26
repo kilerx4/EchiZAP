@@ -75,6 +75,7 @@ internal class Card{
             else{state=Ui.L("Доступен","Available");color=Green;}
             if(index==0&&(v.Issue||v.Silent)){state=v.VoiceBad||v.Silent?Ui.L("Проверить голос","Check voice"):Ui.L("Сбой шлюза","Gateway error");color=Amber;}
         }
+        if(index==0&&enable&&v.StreamFailure&&!v.NoRoute){state=Ui.L("Сбой трансляции","Stream failed");color=Amber;}
         if(index==1&&enable&&Last is {} ytCheck){
             if(ytCheck is {Ok:true,MediaChecked:false}){state=Ui.L("Только сайт","Site only");color=Amber;}
             else if(ytCheck is {MediaChecked:true,Front.Ok:true,Data.Ok:false}){state=Ui.L("Нет связи с видео","Video unreachable");color=Red;}
@@ -82,24 +83,28 @@ internal class Card{
         }
         if(index==2 && enable){
             if(tg==null){state=Ui.L("Нет прокси","No proxy");color=Amber;}
-            else if(tg.RecentFailure){state=Ui.L("Сбой DC","Failed DC")+tg.LastFailed;color=Amber;}
+            else if(tg.LastFailed is var failed&&failed!=0){state=(failed<0?Ui.L("Сбой медиа DC","Media failed DC"):Ui.L("Сбой DC","Failed DC"))+Math.Abs((int)failed);color=Amber;}
             else if(tg.Sessions>0 && tg.InBytes>0){state=Ui.L("Подключён","Connected");color=Green;}
             else if(Healthy){state=Ui.L("Прокси готов","Proxy ready");color=Green;}
             else if(Last!=null && Last.Front.Ok!=Last.Data.Ok){state=Ui.L("Частично","Partial");color=Amber;}
         }
-        if(index<2&&enable&&Last is {Ok:true,Verified:false}){state=Ui.L("Без подтверждения","Unverified");color=Amber;}
+        if(index<2&&enable&&Last is {Verified:false}){state=Ui.L("Без подтверждения","Unverified");color=Amber;}
         if(enable&&Incomplete&&Last is {Ok:true}&&!v.Issue&&!v.Silent){
             state=lastDownload!.Verified?Ui.L("Сбой загрузки","Load failed"):Ui.L("Без подтверждения","Unverified");
             color=Amber;
         }
         if(index==0&&enable&&v.Launching){state=v.LaunchStalled?Ui.L("Долгий запуск","Slow start"):Ui.L("Запуск","Starting");color=Amber;}
-        if(index==1&&enable&&flow<0){state=Ui.L("Сбой передачи","Transfer issue");color=Amber;}
+        if(index==1&&enable&&flow<0){state=flow==-2?Ui.L("Проверяем видео","Rechecking media"):Ui.L("Сбой передачи","Transfer issue");color=Amber;}
+        if(index==1&&enable&&flow==2){state=Ui.L("Получены данные","Data received");color=Green;}
         status.Text=state;status.Foreground=dot.Fill=B(color);
         detail.Text=enable?(Incomplete&&Last is {Ok:true}?lastDownload:Last)?.Detail??Ui.L("Ожидание ответа","Waiting for response"):Ui.L("Правила не применяются","Rules inactive");
         detail.ToolTip=(index==0&&enable?Ui.L("Последняя полная проверка · ","Last full check · ")+(lastDownload?.Detail??"—"):Ui.L("Время нового подключения по самому медленному адресу.","New connection time for the slowest endpoint."))+"\n"+detail.Text;
-        sub.Text=enable?index switch{0=>v.Status+"   ·   UDP "+(voice+1),1 when flow<0=>Ui.L("Окно YouTube · сбои видеосервера","YouTube window · media server errors"),
+        sub.Text=enable?index switch{0=>v.Status+"   ·   UDP "+(voice+1),1 when flow==-2=>Ui.L("Браузер · два соединения без потока","Browser · two connections without a data burst"),
+            1 when flow<0=>Ui.L("Окно YouTube · сбои видеосервера","YouTube window · media server errors"),
+            1 when flow==2=>Ui.L("Браузер · получены данные с видеосервера","Browser · received media server data"),
             1 when flow>0=>Ui.L("Окно YouTube · идут данные","YouTube window · receiving data"),
             1=>Last switch{
+            {Verified:false}=>Ui.L("Проверка профиля не подтверждена","Profile check unconfirmed"),
             {MediaChecked:false}=>Ui.L("Ждём адрес видеосервера","Waiting for a video server address"),
             {MediaChecked:true,Data.Ok:true}=>Ui.L("Зависло на 0:00? Обновите вкладку","Stuck at 0:00? Reload the tab"),
             {MediaChecked:true,Data.Ok:false}=>Rule.Mode==0?Ui.L("Проверяем другие профили","Testing other profiles"):Ui.L("Попробуйте режим «Авто»","Try Auto mode"),
@@ -107,6 +112,11 @@ internal class Card{
 
         label.ToolTip=index<2&&enable?Catalog.Names[Rule.Effective]:null;
         label.Text=enable?(index==2?(string.IsNullOrEmpty(tg?.Used)?"MTProto":tg.Used):Ui.L("Профиль ","Profile ")+(Rule.Effective+1)):"—";
+        if(index==1&&enable&&Last?.MediaProfile is >=0 and <32){
+            int media=Last.MediaProfile.Value;
+            label.Text=Ui.L($"Сайт {Rule.Effective+1} · Видео {media+1}",$"Site {Rule.Effective+1} · Video {media+1}");
+            label.ToolTip=Ui.L("Сайт · ","Site · ")+Catalog.Names[Rule.Effective]+"\n"+Ui.L("Видео · ","Video · ")+Catalog.Names[media];
+        }
         graph.Visibility=enable?Visibility.Visible:Visibility.Hidden;
     }
 }

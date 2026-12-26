@@ -39,14 +39,18 @@ public partial class Shell{
         }
         Text(L("Настройки","Settings"),23,"#F7F1FF").FontWeight=FontWeights.SemiBold;
         Text("Antigravity   ·   "+L("Эксперимент","Experimental"),17,"#D7BEFF").FontWeight=FontWeights.SemiBold;
-        Text(L("Полностью закройте Antigravity. Запуск на один сеанс через Ethernet или Wi-Fi напрямую, в обход VPN. Google увидит адрес провайдера. Регион аккаунта не меняется. Ответ Gemini не подтверждён.",
-            "Quit Antigravity first. This session uses Ethernet or Wi-Fi directly, bypassing VPN. Google sees your ISP address. Account region stays unchanged. Gemini replies are unverified."));
+        Text(L("Закройте Antigravity и запустите его отсюда. На этот сеанс приложение использует Ethernet или Wi-Fi в обход VPN. Доступ к Gemini зависит от аккаунта и региона.",
+            "Quit Antigravity and launch it here. This session uses Ethernet or Wi-Fi outside the VPN. Gemini access depends on your account and region."));
+        var smart=Option(L("SmartDNS для API Antigravity и Gemini","SmartDNS for Antigravity and Gemini APIs"),gravity?.Smart==true);
+        Text(L("Для одного запуска отметьте SmartDNS и нажмите «Запустить Antigravity». Pereval и MagicDNS видят ваш IP и имена API. Вход в Google идёт напрямую. Настройки Windows и файлы Antigravity не меняются.",
+            "Select SmartDNS and click Launch Antigravity for this session. Pereval and MagicDNS can see your IP and API hostnames. Google sign-in uses a direct connection. Windows settings and Antigravity files stay unchanged."));
         var launch=new Button{HorizontalAlignment=HorizontalAlignment.Left};
         body.Children.Add(launch);
         var gravityStatus=Text("",13,"#B1EBD3");
         string? hint=null;
         void PaintGravity(){
             bool active=gravity?.Active==true;
+            smart.IsEnabled=!active&&!preview;
             launch.IsEnabled=!preview&&running&&!shutting;
             launch.Content=active?L("Остановить прокси","Stop proxy"):L("Запустить Antigravity","Launch Antigravity");
             if(!active&&gravity!=null){
@@ -54,7 +58,8 @@ public partial class Shell{
                 hint=L("Сеанс завершён. Если приложение осталось открытым, перезапустите его.","Session ended. Restart the app if it is still open.");
             }
             gravityStatus.Text=active?
-                L($"Ответы TLS {gravity!.Replies}   ·   ошибки и отклонения {gravity.Failures}",$"TLS replies {gravity!.Replies}   ·   errors and rejections {gravity.Failures}"):
+                (gravity!.Smart?(gravity.ProviderName.Length>0?gravity.ProviderName:"SmartDNS"):L("Напрямую","Direct"))+
+                L($"  ·  ответы TLS {gravity.Replies}  ·  ошибки {gravity.Failures}",$"  ·  TLS replies {gravity.Replies}  ·  errors {gravity.Failures}") :
                 !running?L("Сначала запустите EchiZAP.","Start EchiZAP first."):hint??L("Выключено. После остановки прокси перезапустите Antigravity.","Off. Restart Antigravity after stopping the proxy.");
         }
         launch.Click+=(_,_)=>{
@@ -65,7 +70,7 @@ public partial class Shell{
             }else{
                 hint=null;
                 StopAntigravity();
-                try{gravity=Antigravity.Start();}
+                try{gravity=Antigravity.Start(smart.IsChecked==true);}
                 catch(FileNotFoundException){hint=L("Не найден файл %LocalAppData%\\Programs\\Antigravity\\Antigravity.exe","Missing %LocalAppData%\\Programs\\Antigravity\\Antigravity.exe");}
                 catch(InvalidOperationException){hint=L("Сначала полностью закройте Antigravity.","Quit Antigravity completely first.");}
                 catch(UnauthorizedAccessException){hint=L("Windows не предоставила обычные права. Запуск отменён.","Windows denied a standard user session. Launch cancelled.");}
@@ -93,6 +98,9 @@ public partial class Shell{
         secure.Click+=(_,_)=>PaintDns();PaintDns();
         Text(L("Автовыбор по задержке. При сбое — другой защищённый сервер. DNS Windows и браузера не меняется.",
             "Selects by latency and retries over HTTPS only. Windows and browser DNS stay unchanged."));
+        var detect=Option(L("YouTube в открытых вкладках Яндекс Браузера","Find YouTube video servers in Yandex Browser"),prefs.YandexDiscovery);
+        Text(L("Читает имя сайта в начале TLS-соединений Яндекса с Google. Сохраняет в памяти только имена видеосерверов YouTube. Записи действуют 90 секунд и не пишутся на диск.",
+            "Checks the site name at the start of Yandex Browser TLS connections to Google. Only YouTube video server names are kept in memory. Entries expire after 90 seconds. No names are saved to disk."));
         var quiet=Option(L("Экономить трафик фоновых проверок","Reduce background check traffic"),prefs.Quiet);
         Text(L("Проверять доступные сервисы раз в минуту вместо 22 секунд, резервные профили — в три раза реже.","Check healthy services every minute instead of every 22 seconds. Probe alternatives one third as often."));
         var logging=Option(L("Записывать диагностику за 24 часа","Keep diagnostics for 24 hours"),prefs.Logging);
@@ -147,9 +155,13 @@ public partial class Shell{
         save.Click+=(_,_)=>{
             try{
                 if(canStart && (automatic.IsChecked==true)!=started)Startup.Set(!started);
-                var updated=new Options(trayOnly.IsChecked==true,notices.IsChecked==true,quiet.IsChecked==true,logging.IsChecked==true,community.IsChecked==true,autoCheck.IsChecked==true,secure.IsChecked==true);
+                var updated=new Options(trayOnly.IsChecked==true,notices.IsChecked==true,quiet.IsChecked==true,logging.IsChecked==true,community.IsChecked==true,autoCheck.IsChecked==true,secure.IsChecked==true,detect.IsChecked==true);
                 updated.Save();
-                if(updated.ProtectedDns!=prefs.ProtectedDns){SecureDns.Configure(updated.ProtectedDns);endpoints=new();nextVideo=default;}
+                if(updated.ProtectedDns!=prefs.ProtectedDns||updated.YandexDiscovery!=prefs.YandexDiscovery){
+                    generation++;CancelDownloads();ResetVideo();
+                    SecureDns.Configure(updated.ProtectedDns);
+                    checkedAt=default;pending=true;
+                }
                 prefs=updated;updates.Configure(prefs.AutoCheck);
                 Log.On(!preview&&prefs.Logging);LogSettings();
                 tg?.ConfigureCommunity(prefs.Community&&!preview&&cards[2].Rule.Mode==0,folder);

@@ -21,8 +21,11 @@ internal static class DiscordProbe {
     const string Gateway="wss://gateway.discord.gg/?v=10&encoding=json";
     const int MaxScript=32*1024*1024;
     static readonly Dictionary<string,string> hashes=new();
-    static SocketsHttpHandler Handler(Wire wire,IPAddress ip)=>new(){
+    internal static SocketsHttpHandler Handler(Wire wire,IPAddress ip,bool launch=false)=>new(){
         UseProxy=false,UseCookies=false,AllowAutoRedirect=false,
+        // On launch one dead TCP/TLS endpoint must not consume the 18 s
+        // budget for all five. Leave the script transfer budget unchanged.
+        ConnectTimeout=launch?TimeSpan.FromMilliseconds(2500):Timeout.InfiniteTimeSpan,
         AutomaticDecompression=DecompressionMethods.All,
         ConnectCallback=async (ctx,ct)=>{
             if(ctx.DnsEndPoint.Port!=443||!CaptureScope.IsDiscord(ip))throw new IOException();
@@ -116,11 +119,11 @@ internal static class DiscordProbe {
         using var ack=await Message(ws,ct).ConfigureAwait(false);
         return ack.RootElement.GetProperty("op").GetInt32()==11;
     }
-    static async Task<Sample> Heartbeat(Wire wire,IPAddress ip,CancellationToken ct){
+    static async Task<Sample> Heartbeat(Wire wire,IPAddress ip,CancellationToken ct,bool launch){
         var sw=Stopwatch.StartNew();
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(8500);
-        using var http=new HttpMessageInvoker(Handler(wire,ip));
+        using var http=new HttpMessageInvoker(Handler(wire,ip,launch));
         using var ws=new ClientWebSocket();
         try{
             await ws.ConnectAsync(new Uri(Gateway),http,deadline.Token).ConfigureAwait(false);
@@ -131,19 +134,22 @@ internal static class DiscordProbe {
         }catch(OperationCanceledException){return new(-1,"WS timeout");}
         catch(Exception){return new(-1,"WS ACK");}
     }
-    internal static async Task<(Sample Sample,bool Verified)> Leg(Wire wire,int profile,IPAddress ip,bool gateway,CancellationToken ct){
+    internal static async Task<(Sample Sample,bool Verified)> Leg(Wire wire,int profile,IPAddress ip,bool gateway,CancellationToken ct,bool launch=false){
         var w=wire with{Candidate=profile,Ports=new(),Progress=new()};
         long start=Environment.TickCount64;
         Sample sample;
-        if(gateway)sample=await Heartbeat(w,ip,ct).ConfigureAwait(false);
+        if(gateway)sample=await Heartbeat(w,ip,ct,launch).ConfigureAwait(false);
         else{
-            using var http=new HttpClient(Handler(w,ip)){DefaultRequestVersion=HttpVersion.Version20,
+            using var http=new HttpClient(Handler(w,ip,launch)){DefaultRequestVersion=HttpVersion.Version20,
                 DefaultVersionPolicy=HttpVersionPolicy.RequestVersionOrLower,Timeout=TimeSpan.FromSeconds(15)};
             http.DefaultRequestHeaders.UserAgent.ParseAdd("EchiZAP/2.0");
             sample=await Download(http,ct).ConfigureAwait(false);
         }
         await Task.Delay(90).ConfigureAwait(false);
-        return (sample,!w.Ports.IsEmpty&&w.Ports.All(p=>Engine.Seen(p,start)));
+        bool verified=!w.Ports.IsEmpty&&w.Ports.All(p=>Engine.Seen(p,start));
+        if(verified&&!ct.IsCancellationRequested&&sample.Error!="HTTP 429")
+            DiscordStart.Recent.Remember(wire,profile,gateway,ip,sample.Ok,Environment.TickCount64);
+        return (sample,verified);
     }
     // Visit widely separated addresses early, without baking specific IPs into the ranking.
     internal static int Node(int round,int count)=>count==5?(round%5)*3%5:round%count;

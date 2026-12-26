@@ -52,6 +52,28 @@ internal static class DiscordProbeTests {
         }
     }
     internal static async Task Run(Action<bool,string> check){
+        var link=new Wire("test",1,IPAddress.Loopback);
+        using(var launch=DiscordProbe.Handler(link,IPAddress.Loopback,true))
+        using(var background=DiscordProbe.Handler(link,IPAddress.Loopback)){
+            check(launch.ConnectTimeout.TotalMilliseconds is >0 and <=2500&&
+                  background.ConnectTimeout==Timeout.InfiniteTimeSpan,"Discord startup bounds TLS per address without reducing full check budget");
+        }
+        var success=new Report(new(450),new(246),"","",true){Full=true};
+        var failure=success with{Data=new(-1,"WS timeout")};
+        check(DiscordStart.AcceptCheck(41,42,success)&&DiscordStart.AcceptCheck(41,41,failure)&&
+              !DiscordStart.AcceptCheck(41,42,failure)&&!DiscordStart.AcceptCheck(41,42,success with{Full=false})&&
+              !DiscordStart.AcceptCheck(41,42,success with{Verified=false})&&!DiscordStart.AcceptCheck(41,0,success)&&
+              !DiscordStart.AcceptCheck(0,42,success),"preserve only verified full Discord successes across a video filter refresh");
+        var hints=new DiscordAddressHints();
+        IPAddress[] addresses={IPAddress.Parse("162.159.135.232"),IPAddress.Parse("162.159.136.232")};
+        hints.Remember(link,22,false,addresses[1],true,100);
+        check(hints.Order(link,22,false,addresses,101).SequenceEqual(addresses.Reverse())&&
+              hints.Order(link,22,false,[addresses[0]],101).Length==1,"Discord verified IP preferred only while in DNS");
+        check(hints.Order(link,22,true,addresses,101)[0]==addresses[0]&&hints.Order(link,21,false,addresses,101)[0]==addresses[0]&&
+              hints.Order(link with{Index=2},22,false,addresses,101)[0]==addresses[0]&&
+              hints.Order(link,22,false,addresses,600101)[0]==addresses[0],"Discord launch hints scoped by role, profile, adapter and expiry");
+        hints.Remember(link,22,false,addresses[1],false,102);
+        check(hints.Order(link,22,false,addresses,103)[0]==addresses[0],"Discord failed launch hint retires immediately");
         async Task<Sample> Test(string fault){
             using var http=new HttpClient(new Site(fault));
             return await DiscordProbe.Download(http,default);

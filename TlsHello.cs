@@ -6,7 +6,11 @@ namespace EchiZAP;
 internal static class TlsHello {
     // A CONNECT authority alone cannot authorize an arbitrary site sharing the same CDN.
     // Verify the exact TLS server name before opening an upstream connection.
-    internal static bool MatchesHost(byte[] hello,string host){
+    internal static bool MatchesHost(byte[] hello,string host)=>
+        ServerName(hello,out int offset,out int length)&&length==host.Length&&
+        Encoding.ASCII.GetString(hello,offset,length).Equals(host,StringComparison.OrdinalIgnoreCase);
+    internal static bool ServerName(byte[] hello,out int offset,out int length){
+        offset=length=0;
         int pos=0;
         int Read(int n){
             if(pos+n>hello.Length)throw new InvalidDataException();
@@ -29,9 +33,10 @@ internal static class TlsHello {
             while(pos<hello.Length){
                 int type=Read(2),size=Read(2);
                 if(type!=0){Skip(size);continue;}
-                if(found||size!=5+host.Length||Read(2)!=size-2||Read(1)!=0||Read(2)!=host.Length)return false;
-                int start=pos;Skip(host.Length);
-                if(!Encoding.ASCII.GetString(hello,start,host.Length).Equals(host,StringComparison.OrdinalIgnoreCase))return false;
+                if(found||size is <6 or >258||Read(2)!=size-2||Read(1)!=0||Read(2)!=size-5)return false;
+                offset=pos;length=size-5;
+                Skip(length);
+                for(int i=offset;i<pos;i++)if(hello[i] is 0 or >127)return false;
                 found=true;
             }
             return found;

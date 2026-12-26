@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace EchiZAP;
 
-internal sealed record Options(bool Tray=true,bool Notify=true,bool Quiet=false,bool Logging=true,bool Community=false,bool AutoCheck=true,bool ProtectedDns=true){
+internal sealed record Options(bool Tray=true,bool Notify=true,bool Quiet=false,bool Logging=true,bool Community=false,bool AutoCheck=true,bool ProtectedDns=true,bool YandexDiscovery=false){
     internal static string Home=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EchiZAP");
     static string FileName=>Path.Combine(Home,"settings.json");
     internal static Options Read(){

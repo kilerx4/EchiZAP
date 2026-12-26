@@ -60,17 +60,26 @@ static class BridgeTests {
         try{
             var wire=Wire.Detect()!;Print(wire.Name);
             using var bridge=new TelegramBridge(wire,null);
+            int ok=0,attempted=0;
             for(int round=0;round<(perf?4:1);round++){
             foreach(short dc in new short[]{2,4,-2,-4}){
+                attempted++;
                 try{
                     var sw=Stopwatch.StartNew();
                     using var ct=new CancellationTokenSource(7500);
                     await ThroughLoopback(bridge,dc,ct.Token);
+                    ok++;
                     Print("DC "+dc+" OK, "+sw.ElapsedMilliseconds+" ms");
+                    if(bridge.LastTransfer is {} t&&t.Dc==dc)
+                        Print($"path {dc} {t.Path} open {t.OpenMs} ms first {t.FirstMs} ms reused {(t.Reused?1:0)}");
                 }catch(Exception e){Print("DC "+dc+" "+e.GetType().Name);}
                 if(perf)await Task.Delay(420);
             }
             }
+            Print($"loopback {ok}/{attempted}");
+            // Alternate routes are measured independently and may legitimately
+            // be unavailable. A failed end-to-end loopback test is a failure.
+            if(ok!=attempted)Environment.ExitCode=1;
             if(perf){Print("pool "+bridge.Hits);Print("DONE");return;}
             Print("rx "+bridge.InBytes+" tx "+bridge.OutBytes);foreach(short dc in new short[]{2,4,-2,-4}){
                 foreach(int path in dc>0?new[]{0,2,3}:new[]{0,1,2,3}){
@@ -80,7 +89,7 @@ static class BridgeTests {
                 }
             }
             Print("DONE");
-        }catch(Exception ex){Print(ex.GetType().Name+" "+ex.Message);}
+        }catch(Exception ex){Print("FAIL "+ex.GetType().Name);Environment.ExitCode=1;}
     }
     public static async Task Diagnose(){
         string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EchiZAP");
@@ -107,6 +116,6 @@ static class BridgeTests {
                 }
             }
             Print("DONE");
-        }catch(Exception ex){Print(ex.GetType().Name+" "+ex.Message);}
+        }catch(Exception ex){Print("FAIL "+ex.GetType().Name);}
     }
 }

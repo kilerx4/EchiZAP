@@ -27,6 +27,14 @@ internal static class Offline {
         }
         try{
             SupportTests.Run(Check);
+            DiscordVoiceTests.Run(Check);
+            DiscordAddressTests.Run(Check);
+            Check(Engine.DiagnosticMode(["--check-voice-local"]),"local voice run uses a separate engine directory");
+            Check(Engine.DiagnosticMode(["--check-coverage"]),"coverage run uses a separate engine directory");
+            await TelegramTests.Run(Check);
+            await VideoEndpointTests.Run(Check);
+            YandexTests.Run(Check);
+            VideoAdmissionTests.Run(Check);
             await UpdateTests.Run(Check);
             await DnsTests.Run(Check);
             await DiscordProbeTests.Run(Check);
@@ -46,11 +54,25 @@ internal static class Offline {
             const string testHost="rr2---sn-1234-ab.googlevideo.com";
             using(var doc=System.Text.Json.JsonDocument.Parse("""{"net":{"http_server_properties":{"broken_alternative_services":[{"host":"rr2---sn-1234-ab.googlevideo.com"},{"host":"rr2---sn-1234-ab.googlevideo.com.evil"}],"servers":[{"server":"https://rr2---sn-1234-ab.googlevideo.com/path?token=x"},{"server":"https://www.youtube.com"}]}}}"""))
                 Check(VideoEndpoints.BrowserNames(doc.RootElement).SequenceEqual(new[]{testHost}),"Yandex network hints exclude URLs, query strings and unrelated hosts");
+            var largeCache=System.Text.Json.JsonSerializer.SerializeToElement(new {net=new {http_server_properties=new {
+                servers=new object[]{new {server="https://"+testHost+":443"},new {server=42},new {server="https://"+testHost+":444"}},
+                broken_alternative_services=Enumerable.Range(1,139).Select(i=>new {host=$"rr{i}---sn-abcd.googlevideo.com"})
+            }}});
+            var sampled=VideoEndpoints.BrowserNames(largeCache);
+            Check(sampled.Length==140&&sampled.Contains(testHost)&&sampled.Contains("rr13---sn-abcd.googlevideo.com")&&
+                sampled.Contains("rr139---sn-abcd.googlevideo.com"),"Yandex large QUIC cache covers both ends within budget");
             var edgeIp=IPAddress.Parse("93.184.216.34");
             Check(VideoNode.MediaHost("rr1---sn-aj5goc-5x.c.youtube.com")&&!VideoNode.MediaHost("www.c.youtube.com")&&
                 !VideoNode.MediaHost("rr1---sn-aj5goc-5x.c.youtube.com.invalid"),"YouTube cache aliases match only exact media hosts");
             var edge=VideoNode.Verify(testHost,edgeIp,[edgeIp]);
             Check(edge!=null&&CaptureScope.Video([],[edge!])=="(remoteAddr==93.184.216.34)","ISP cache requires an exact IP");
+            var v6=IPAddress.Parse("2a00:1450::1");
+            Check(VideoNode.Verify(testHost,v6,[])==null&&CaptureScope.Video([v6])!="false","IPv6 filter stays separate from IPv4 probes");
+            Check(VideoEndpoints.ProbeTarget([],[edge!],null,[])==edge,"browser-only video hints reach the probe");
+            Check(VideoEndpoints.ProbeTarget([edge!],[],null,[])==edge,"validated DNS still works without browser");
+            VideoRoutingTests.Run(Check,edge!);
+            Check(Engine.DiagnosticMode(["--check-links"])&&Engine.DiagnosticMode(["--check-scope"])&&
+                Engine.DiagnosticMode(["--verify-ui","--en"])&&!Engine.DiagnosticMode(["--startup"])&&!Engine.DiagnosticMode([]),"diagnostic engine files isolated from installed copy");
             var newIp=IPAddress.Parse("93.184.216.35");
             var newer=VideoNode.Verify("rr3---sn-1234-ab.googlevideo.com",newIp,[newIp])!;
             Check(VideoEndpoints.Pick([edge!,newer],edge,[(testHost,edgeIp)])==newer&&
@@ -62,7 +84,7 @@ internal static class Offline {
             Check(VideoNode.Verify(testHost,IPAddress.Parse("142.251.155.17"),[])!=null,"Google media target on standard DNS");
             Check(CaptureScope.Filter(new[]{-1,0,-1},7)=="false","YouTube DNS failure never opens ranges");
             Check(CaptureScope.Video(new[]{"142.251.155.17","2a00:1450:4001::1","142.251.155.17"}.Reverse().Select(IPAddress.Parse))==CaptureScope.Samples,"stable DNS order and duplicate removal");
-            Check(CaptureScope.Video(Enumerable.Range(1,150).Select(i=>IPAddress.Parse("142.251.155."+i))).Split("remoteAddr==").Length-1==CaptureScope.Limit,"bounded address list");
+            Check(CaptureScope.Video(Enumerable.Range(1,750).Select(i=>IPAddress.Parse($"142.251.{i/256}.{i%256}"))).Split("remoteAddr==").Length-1==CaptureScope.Limit,"bounded address list");
             for(int mask=1;mask<=7;mask++){
                 int[] modes={(mask&1)-1,(mask>>1&1)-1,(mask>>2&1)-1};
                 string gate=CaptureScope.Filter(modes,7,CaptureScope.Samples);
@@ -113,23 +135,39 @@ internal static class Offline {
                 new[]{"avito.ru","accounts.google.com","youtube.com.example.org","notyoutube.com","127.0.0.1","youtube.com:443","a..youtube.com"}.All(h=>!YouTubeRelay.Allowed(h)),"YouTube isolated window allowlist");
             Check(Enumerable.Range(0,32).All(p=>Enumerable.Range(0,3).Select(i=>YouTubeRelay.MediaPlan(p,i)).Distinct().Count()==3),"media retries use three different profiles");
             Check(Enumerable.Range(0,32).All(p=>Enumerable.Range(0,32).Select(i=>YouTubeRelay.MediaPlan(p,i)).Distinct().Count()==32),"all video strategies visited before repetition");
-            using(var relay=new YouTubeRelay((a,b)=>false,(a,b,c,d,e)=>throw new IOException())){
-                Check(relay.Next(edgeIp,default)==0&&relay.Next(edgeIp,default)==1&&relay.Next(newIp,default)==0,"independent per-server retries");
-                relay.Observe(null,0,false,default);relay.Observe(null,0,false,default);
-                Check(relay.TransferState==-1,"two prolonged stalls flag transfer");
-                relay.Observe(edgeIp,1,true,default);
-                Check(relay.TransferState==1&&relay.Next(edgeIp,default)==1,"actual data retains profile");
-                relay.Disconnect();
-                Check(relay.TransferState==0&&relay.Next(edgeIp,default)==0,"clear media state on network changes");
-            }
+            RelayRecoveryTests.Run(Check);
             const string movie="IvjMgVS6kng";
             Check(new[]{"https://youtu.be/"+movie+"?si=discard","https://www.youtube.com/watch?list=x&v="+movie+"&t=91",
                 "https://m.youtube.com/shorts/"+movie,"https://youtube.com/live/"+movie}.All(url=>YouTubePlayer.Id(url)==movie),"parse public video links without tracking or playlist parameters");
             Check(new[]{"http://youtube.com/watch?v="+movie,"https://youtube.com.evil/watch?v="+movie,
                 "https://fake@youtu.be/"+movie,"https://youtube.com/watch?v="+movie+"&v="+movie,
                 "https://youtu.be/invalid","https://youtu.be/%22badcode"}.All(url=>YouTubePlayer.Id(url)==null),"local player rejects ambiguous or unrelated links");
+            int allowedPort=0;
+            using(var localPlayer=new YouTubeRelay((src,dst)=>src==allowedPort,(a,b,c,d,e)=>throw new IOException())){
+                async Task<bool> ReadPlayer(){
+                    using var stop=new CancellationTokenSource(2000);
+                    using var client=new TcpClient(AddressFamily.InterNetwork);
+                    client.Client.Bind(new IPEndPoint(IPAddress.Loopback,0));
+                    allowedPort=((IPEndPoint)client.Client.LocalEndPoint!).Port;
+                    await client.ConnectAsync(IPAddress.Loopback,localPlayer.Port,stop.Token);
+                    var path=new Uri(localPlayer.PlayerUrl(movie,true)).AbsolutePath;
+                    var wire=client.GetStream();
+                    try{
+                        var request=System.Text.Encoding.ASCII.GetBytes($"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{localPlayer.Port}\r\n\r\n");
+                        await wire.WriteAsync(request,stop.Token);
+                        var line=new byte[12];await wire.ReadExactlyAsync(line,stop.Token);
+                        return line.AsSpan().SequenceEqual("HTTP/1.1 200"u8);
+                    }catch(Exception e)when(e is IOException or SocketException){return false;}
+                }
+                Check(await ReadPlayer(),"test player accepts a trusted localhost request");
+                localPlayer.Disconnect(true);
+                Check(!await ReadPlayer(),"paused relay rejects requests before outbound resolution");
+                localPlayer.Resume();
+                Check(await ReadPlayer(),"same loopback listener resumes after VPN pause");
+            }
             var playerHtml=System.Text.Encoding.UTF8.GetString(YouTubePlayer.Page(movie,true));
             Check(playerHtml.Contains("frame-ancestors 'none'")&&playerHtml.Contains("no-store")&&playerHtml.Contains("videoId:'"+movie+"'")&&playerHtml.Contains("Open on YouTube"),"local player CSP and link fallback");
+            Check(playerHtml.Contains("retries>=2")&&playerHtml.Contains("started||failed")&&playerHtml.Contains("getPlayerState()===2"),"bounded startup recovery respects pause and player errors");
             Check(YouTubeRelay.Pac(65535).Length<430,"compact Yandex PAC fits the limited launch command");
             Check(YouTubeRelay.Pac(53921).Contains("PROXY 127.0.0.1:53921")&&YouTubeRelay.Pac(53921).Contains("'DIRECT'"),"YouTube private PAC has direct fallback for unrelated hosts");
             var rtcFail=new Voice();
@@ -145,15 +183,25 @@ internal static class Offline {
             rtcFail.ConsumeRtc("(udp_socket.cpp:447): ConnectionAttemptFinished: succeeded",DateTime.Now);
             Check(echoesSeen==1,"native Discord handshake records fast replies before observer starts");
             const string rtcState="[RTCConnection(1, default)] RTC connection state: ";
+            var altVoice=new Voice();
+            altVoice.ConsumeRtc(rtcState+"AUTHENTICATING => RTC_CONNECTING",stamp);
+            altVoice.ConsumeRtc(rtcState+"RTC_CONNECTING => NO_ROUTE",stamp.AddSeconds(6));
+            altVoice.Inspect(stamp.AddSeconds(7));
+            Check(altVoice.Applied(stamp.AddSeconds(1),2,1),"RTC native log handles missing renderer event");
+            altVoice.ConsumeMain(rtcState+"RTC_CONNECTING => RTC_CONNECTED",stamp.AddSeconds(8));
+            altVoice.ConsumeRtc(rtcState+"RTC_CONNECTING => NO_ROUTE",stamp.AddSeconds(6));
+            Check(altVoice.Live&&!altVoice.NoRoute,"stale RTC duplicate cannot undo recovery");
             var streamProbe=new Voice();
             streamProbe.ConsumeMain(rtcState+"RTC_CONNECTING => RTC_CONNECTED",stamp);
             const string streamState="[RTCConnection(2, stream)] RTC connection state: ";
-            streamProbe.ConsumeRtc(streamState+"AUTHENTICATING => RTC_CONNECTING",stamp);
+            streamProbe.ConsumeMain(streamState+"AUTHENTICATING => RTC_CONNECTING",stamp);
+            streamProbe.ConsumeMain(streamState+"RTC_CONNECTING => NO_ROUTE",stamp.AddSeconds(6));
+            streamProbe.Inspect(stamp.AddSeconds(7));
+            Check(streamProbe.StreamFailure,"stream timeout from renderer log alone");
             streamProbe.ConsumeRtc(streamState+"RTC_CONNECTING => NO_ROUTE",stamp.AddSeconds(6));
             streamProbe.Inspect(stamp.AddSeconds(7));
             Check(streamProbe.Live&&streamProbe.StreamFailure&&!streamProbe.VoiceBad,"stream timeout preserves voice");
-            Check(!streamProbe.TakeStreamRetry(stamp.AddSeconds(-1),1,0)&&!streamProbe.TakeStreamRetry(stamp,2,0),"stream ignores unrelated UDP");
-            Check(streamProbe.TakeStreamRetry(stamp,1,0)&&!streamProbe.TakeStreamRetry(stamp,1,0),"stream switches once per confirmed timeout");
+            Check(!streamProbe.RetryRoute&&!streamProbe.Applied(0),"stream failure never changes the next voice profile");
             streamProbe.ConsumeRtc(streamState+"RTC_CONNECTING => RTC_CONNECTED",stamp.AddSeconds(8));
             Check(!streamProbe.StreamFailure&&streamProbe.Live,"stream recovery preserves voice");
             for(int attempt=0;attempt<3;attempt++){

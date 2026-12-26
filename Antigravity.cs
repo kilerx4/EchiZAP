@@ -25,7 +25,7 @@ internal sealed class Antigravity : IDisposable {
         if(line.Length!=3||line[0]!="CONNECT"||line[2] is not ("HTTP/1.1" or "HTTP/1.0")||
             !line[1].EndsWith(":443",StringComparison.Ordinal))return null;
         var name=line[1][..^4].ToLowerInvariant();
-        return hosts.Contains(name)?name:null;
+        return hosts.Contains(name)||AntigravityRoutes.Accepts(name)?name:null;
     }
 
     readonly CancellationTokenSource life=new();
@@ -47,12 +47,17 @@ internal sealed class Antigravity : IDisposable {
         _=Task.Run(()=>Serve(ct));
     }
 
-    internal static Antigravity Start(){
+    readonly AntigravityRoutes? routes;
+    internal bool Smart=>routes!=null;
+    internal string ProviderName=>routes?.LastProvider??"";
+    internal Antigravity(Func<int,int,bool> owner,AntigravityRoutes smart):this(owner,smart.Open){routes=smart;}
+    internal static Antigravity Start(bool smart=false){
         if(!File.Exists(AntigravityLaunch.App))throw new FileNotFoundException();
         foreach(var p in Process.GetProcessesByName("Antigravity")){
             using(p)if(!p.HasExited)throw new InvalidOperationException();
         }
-        var relay=new Antigravity(AntigravityLaunch.Owns,Dial);
+        var relay=smart?new Antigravity(AntigravityLaunch.Owns,new AntigravityRoutes()):
+            new Antigravity(AntigravityLaunch.Owns,Dial);
         try{
             var child=AntigravityLaunch.Start(relay.Port);
             _=relay.Watch(child);
@@ -65,7 +70,7 @@ internal sealed class Antigravity : IDisposable {
         catch(ObjectDisposedException){}
         finally{Dispose();}
     }
-    static async Task<Socket> Dial(string host,CancellationToken ct){
+    internal static async Task<Socket> Dial(string host,CancellationToken ct){
         var wire=Wire.Detect()??throw new IOException();
         var ips=await SecureDns.Lookup(host,ct);
         if(ips.Length==0||!ips.All(PublicNode.Public))throw new IOException();
@@ -94,13 +99,15 @@ internal sealed class Antigravity : IDisposable {
     }
     async Task Handle(TcpClient local,CancellationToken stop){
         bool authorized=false,established=false;
+        string? host=null;
+        IPAddress? upstreamAddress=null;
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(stop);
         using(local)try{
             limit.CancelAfter(12000);
             var ct=limit.Token;
             local.NoDelay=true;
             var input=local.GetStream();
-            string? host=Target(await Request(input,ct));
+            host=Target(await Request(input,ct));
             authorized=owns(((IPEndPoint)local.Client.RemoteEndPoint!).Port,Port);
             if(!authorized||host==null){
                 await input.WriteAsync("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);
@@ -113,7 +120,9 @@ internal sealed class Antigravity : IDisposable {
             var buf=new byte[5+size];hdr.CopyTo(buf,0);
             await input.ReadExactlyAsync(buf.AsMemory(5),ct);
             if(!TlsHello.MatchesHost(buf,host))return;
-            using var upstream=new NetworkStream(await connect(host,ct),true);
+            using var socket=await connect(host,ct);
+            upstreamAddress=(socket.RemoteEndPoint as IPEndPoint)?.Address;
+            using var upstream=new NetworkStream(socket,false);
             await upstream.WriteAsync(buf,ct);
             await upstream.ReadExactlyAsync(hdr,ct);
             int responseSize=256*hdr[3]+hdr[4];
@@ -132,12 +141,15 @@ internal sealed class Antigravity : IDisposable {
             limit.Cancel();
             await Task.WhenAll(send,receive);
         }catch{}finally{
-            if(authorized&&!established&&!stop.IsCancellationRequested)Interlocked.Increment(ref failures);
+            if(authorized&&!established&&!stop.IsCancellationRequested){
+                if(host!=null&&upstreamAddress!=null)routes?.Reject(host,upstreamAddress);
+                Interlocked.Increment(ref failures);
+            }
             Interlocked.Decrement(ref connections);
         }
     }
     public void Dispose(){
         if(Interlocked.Exchange(ref stopped,1)!=0)return;
-        life.Cancel();listener.Stop();life.Dispose();
+        life.Cancel();listener.Stop();routes?.Dispose();life.Dispose();
     }
 }

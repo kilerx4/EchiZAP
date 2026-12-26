@@ -74,7 +74,7 @@ internal partial class Ranking {
     public int ConfirmedCount=>Samples.Where(x=>x.Ms!=-2&&x.Time>=Now-86400).Select(x=>x.Id).Distinct().Count();
     public int Candidate(int current){
         var list=Table(32).Where(x=>x.Id!=current).ToArray();
-        int[] priority={5,27,4,13,30,15,14,0,1,11,10,17,18,28,21,24,29};
+        int[] priority={13,0,27,5,4,30,15,14,1,11,10,17,18,28,21,24,29};
         var pending=list.Where(x=>(x.Count==0||x.Age>7200)&&!Samples.Any(s=>s.Id==x.Id&&s.Ms==-2&&s.Time>=Now-1200)).OrderByDescending(x=>x.Age).ThenBy(x=>Array.IndexOf(priority,x.Id) is int p && p>=0?p:99).ToArray();
         var more=list.Where(x=>x.Wins==1&&x.Count==1&&x.Age>=18).OrderBy(x=>x.Score).FirstOrDefault();
         if(more!=null && (Samples.Count%3!=0||pending.Length==0))return more.Id;
@@ -98,6 +98,7 @@ internal partial class Ranking {
 internal class Journal {
     public int DiscordProbeVersion {get;set;}
     public int YouTubeProbeVersion {get;set;}
+    public int? YouTubePageWinner {get;set;}
     public Ranking[] Sets {get;set;}=Enumerable.Range(0,7).Select(_=>new Ranking()).ToArray();
     public int VoiceIndex{get;set;}
     public int LockedVoice{get;set;}=-1;

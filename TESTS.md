@@ -2,6 +2,99 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.8.3 · Windows preview
+
+**Итог.** В тестовом плеере четыре ролика воспроизводились в 1080p минимум 145 секунд каждый. У двух роликов подтверждена загрузка с другого видеосервера во время теста с отключением основного. Через Ethernet 115 из 187 подтверждённых видеоадресов зависли на TLS. Сбой воспроизведения у конкретного пользователя остаётся возможным. В Discord проверены запуск, шлюз и UDP Discovery. Живой канал и трансляция под аккаунтом не проверялись.
+
+### Candidate checks
+
+The single EXE passed 409 offline assertions and all 24 native driver test groups. The update fixture covered replacement, downgrade rejection, hash and version mismatches, failed launch, rollback, relaunch and paused state. The settings view rendered in Russian and English at 465 and 550 pixels. The Yandex option defaulted to off and reflected the saved opt-in. The shared .NET checks ran on Windows. This release has no macOS build.
+
+The packet fixture covered 640 exact YouTube IPs, 24 additional Discord addresses, disabled services, adjacent addresses and the wrong adapter. The live DNS inventory matched 0/74 control addresses, including Avito, and 0/24 DNS and release addresses. It matched 8/96 addresses for sites on shared networks. A driver match includes initial packets. Web profiles also require a matching process and hostname. Changes to a single worker, an invalid YouTube rule and a pause during reload were exercised with five real workers and filters that match no network traffic. The voice worker survived the partial failure. The pause left zero workers behind.
+
+### Why adding an IP does not guarantee playback
+
+The [Zapret 1](https://github.com/bol-van/zapret/blob/master/ipset/get_user.sh) and [Zapret 2](https://github.com/bol-van/zapret2/blob/master/ipset/get_user.sh) address scripts can resolve user host lists. The [Flowseal service list](https://github.com/Flowseal/zapret-discord-youtube/blob/main/.service/ipset-service.txt) is a broad input to [its own profiles](https://github.com/Flowseal/zapret-discord-youtube/blob/main/general.bat). The snapshot examined here included 33,336 entries covering 443,408,509 distinct IPv4 addresses plus IPv6 networks. It included unrelated infrastructure. EchiZAP imports no global list or proxy endpoints from it.
+
+On the test connection the old selection found 16 distinct Google IPs. Resolving all 137 eligible media names found 131. Resolving additional names in matching server groups brought this to 171. The application also confirmed 16 provider-hosted cache IPs. These are transient observations on one network. The browser check stores no observed hostnames on disk.
+
+| Windows diagnostic | Result on the same connection |
+| --- | --- |
+| Profile 14, all 187 media addresses | 187 TCP connections, 187 engine acknowledgements, 72 completed TLS with HTTP 204, 115 timed out before HTTP |
+| Profiles 28 and 1, just those 115 | Each confirmed all 115 attempts in the engine. Neither completed TLS |
+| Three unresolved addresses, 32 distinct profiles | Every TCP connection succeeded. No TLS session completed, even on a five-second repeat of profile 14 |
+| Separate control on 24 verified names and IPs, no EchiZAP strategy | 0/24 returned HTTP 204 on the direct path. 20/24 did through the active VPN. The other four also stopped at TLS |
+
+This localizes those failures to the connection path and handshake. It does not identify a particular intermediary. HTTP 403 would require a successful TLS session. Changing the initial TCP window before domain verification is outside the active rules. A similar symptom is described in [Flowseal issue 15989](https://github.com/Flowseal/zapret-discord-youtube/issues/15989).
+
+### Real playback
+
+Signed-out, muted WebView2 players used isolated test profiles. Only the test sockets went through Ethernet. The VPN stayed connected. A test relay forwarded TLS without terminating it. QUIC was disabled in the fixture only. The test read player time, resolution and decoded frame callbacks. It did not control any existing browser tab.
+
+| Run | First 1080p frame, s | Longest advancing 1080p interval, s | Frame callbacks | Observation |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 20.8 | 145.4 | 3,650 | 17-second primary outage, 12.1 MB on a second server |
+| 2 | 8.0 | 155.4 | 3,914 | 17-second primary outage, 9.7 MB across two other servers |
+| 3 | 12.0 | 163.3 | 4,926 | Startup reset during the quality change. Playback continued through the outage, with most bytes from the original server |
+| 4 | 18.2 | 145.0 | 3,663 | No forced outage. One early buffering event before the sustained interval |
+
+The first four runs were integration checks during development. Runs 1 and 2 show substantial media bytes on other servers. Run 3 may have relied on buffering.
+
+The final regression repeated two clips with a 17-second primary outage. Frames advanced in 1080p for 138.9 and 138.1 seconds with 3,497 and 3,492 decoded frame callbacks. Secondary servers delivered 10.9 MB and 12.1 MB over those runs. All 85 one-second samples inside the five simulated outages showed playing at 1080p. Some runs had startup buffering. These results do not establish uninterrupted playback in a signed-in Yandex tab with its normal HTTP/3 and DNS caches.
+
+### Discord, Telegram and Antigravity
+
+* Discord startup and gateway probes passed three of three rounds. The localhost test delivered 108/108 original packets on 18 fresh sockets. The native engine acknowledged 90 applications across nine profiles and both port-field variants. On each fresh socket the first packet went through without a profile acknowledgement. See the [Discord discovery format](https://docs.discord.com/developers/topics/voice-connections#ip-discovery) and the [upstream detection code](https://github.com/bol-van/zapret2/blob/master/nfq2/protocol.c).
+* Two self-controlled peers on Ethernet and the active VPN exchanged 19/20 synthetic discovery replies. In 24 seconds they received 1,440/1,440 packets in one direction and 1,382/1,440 in the other. The [local WebRTC test](Checks/VoiceMedia/README.md) passed bidirectional synthetic audio, video, loss, outage and resume checks. On the two real network paths 1080p video sometimes froze and a reduced bitrate also failed a decoded audio threshold. No microphone, Discord account, actual channel or stream was used. Error 2007 is still open.
+* Telegram passed 4/4 initial loopback replies, 16/16 repeated replies and 4/4 through a separately tested public reserve. Some individual routes failed. The test does not measure large-file throughput under a signed-in account.
+* Antigravity completed four certificate-verified TLS connections. The API roots returned HTTP 404 to HEAD. No login, regional eligibility or Gemini response was verified.
+
+### Repeating the Windows diagnostics
+
+Quit the running app from the tray first. Run one command at a time in the directory containing the EXE. The commands create local logs under `%LOCALAPPDATA%\EchiZAP`. No logs are sent automatically.
+
+| Command | What it checks | Log |
+| --- | --- | --- |
+| `.\EchiZAP.exe --offline` | Offline tests and local fixtures | `offline.log` |
+| `.\EchiZAP.exe --check-scope` | Compiled driver filters on synthetic packets | `scope-test.log` |
+| `.\EchiZAP.exe --check-voice-local` | Local-only UDP Discovery with the Windows engine | `voice-local.log` |
+| `.\EchiZAP.exe --check-links` | Discord startup, gateway, YouTube page and sampled media endpoints | `link-test.log` |
+| `.\EchiZAP.exe --check-coverage` | On-demand HTTPS checks of currently verified media endpoints and a small cross-profile sample. Requires encrypted DNS and recent media entries. Can take several minutes | `coverage-test.log` |
+
+Coverage checks are manual. They use up to four concurrent requests, stop on HTTP 429 and report aggregate counts only. Exit code 2 means incomplete coverage or rate limiting. A 204 response confirms an endpoint. Only an advancing player and decoded frames can confirm playback.
+
+## 2.8.2 · Windows · test build
+
+**What ran on Windows.** The single-file build passed 330 offline checks. The shared macOS code passed 59 checks on .NET for Windows. No native macOS build or launch is claimed. The off-screen Windows settings view exposed the Antigravity launch control in both languages at 465 and 550 pixels. SmartDNS was off in each view.
+
+| Area | Verified | Still open |
+| --- | --- | --- |
+| Routing | Nine comparisons with two interfaces on the same HTTPS endpoint. Five large physical transfers and two large default-route transfers registered on their own path. Neither small 204 response crossed the data threshold. | Client-specific routing on another VPN or a different provider |
+| YouTube | Signed-out Chromium playback on a test socket bound to Ethernet while the VPN remained up. The profile only ran after the process and TLS hostname matched. The test recorded media time, video height, frames and buffering. | Native QUIC, existing Yandex tabs and signed-in playback |
+| Discord | Full startup and gateway checks, replay of completed RTC attempts, and local discovery traffic. The loopback harness delivered all 108 original datagrams. The engine reported 90 profile applications. The first datagram on each of 18 new sockets passed without a matching report. | Real channel joins, receiving audio, watching a stream and error 2007 |
+| Telegram | The loopback relay returned 16 of 16 valid replies across chat and media DCs. The separate public MTProxy test returned 4 of 4. Some individual fallback routes timed out. | Throughput of large files in a signed-in client |
+| Antigravity | Four TLS sessions via SmartDNS passed certificate checks. Each root path returned HTTP 404 to HEAD. | Google account eligibility, region and an actual Gemini response |
+
+The initial media list missed two ISP endpoints. On both clips the player stayed at zero for 54 seconds. With additional DNS-confirmed peers in the same Googlevideo groups, both started. Automatic quality varied. Short HTTPS probes and incoming byte counts cannot establish a full playback pass. The diagnostic player uses a temporary WebView2 profile, disables QUIC in that profile only and forwards the unmodified TLS handshake via an isolated TCP test relay. It does not import cookies, modify Windows routing or interact with the user's browser.
+
+The first sustained playback test used three nature clips. In Auto two sustained 1080p for 100 seconds and the third stayed at 480p. With 1080p selected in the disposable test player, all three ran for at least 120 continuous seconds at that height. One player reset its position while switching from 360p. After the switch there were no observed buffering events during the three HD intervals. The video counters reported 21 dropped frames out of 9,750 in total. The address filter changed five times across 85 refreshes. The app itself does not control YouTube quality.
+
+A fourth clip exposed a gap at a later CDN change. One run stalled at 133.5 seconds and stayed there until the test ended. In a repeat, the player waited about 18 seconds at 149 seconds and resumed. A request to an address missing from the DNS and browser cache data coincided with the stall. Keeping the last verified probe target helped diagnostics, but did not eliminate this interruption. The river clip passed a second 120-second 1080p run. The fourth clip later played continuously at 1080p for 180 seconds without the problematic handoff. A separate simulation added a late Googlevideo hostname to an in-memory copy of the input. After about four seconds the next refresh accepted its DNS-confirmed address. This does not establish that the real browser writes the entry in time.
+
+After a slow Discord script transfer was observed, the video refresh was moved into the wait for service checks. With a simulated 11.55 s check pending, an actual filter update installed the newly confirmed address after 4.16 s. All 32 strategies were then exercised individually on that endpoint. Only profile 14 completed a 204 request in that run. It had also timed out in a previous run. A follow-up on that address returned two replies out of four on profile 14 and three out of four on profile 28. A 204 response is insufficient to certify streaming.
+
+On one network, the first 32-profile matrix found five working TCP profiles on each of two ISP media hosts and none on a Google media host. After the foreground priority fix, the second matrix kept the Google addresses visible in diagnostics. Five TCP profiles succeeded on the sampled ISP host. Neither of the other two hosts returned a verified HTTP 204. A failed check is retained even when a different node can serve the video. The regular browser path still needs a live check.
+
+**Локальная проверка.** Сборка прошла 330 автономных проверок. Общий код macOS проверен на Windows, запуск на Mac не проводился. В тестовом плеере при включённом VPN соединения привязывались к физической сети. Два ролика раньше не показывали ни кадра за 54 секунды. После проверки соседних узлов провайдера оба запустились. Автоматическое качество менялось. Обычные вкладки Яндекса, звук и стрим Discord, вход в Antigravity и ответ Gemini требуют отдельной проверки.
+
+При автоматическом качестве два ролика непрерывно воспроизводились по 100 секунд в 1080p. Третий оставался в 480p. После выбора 1080p в отдельном тестовом плеере все три выдержали по две минуты Full HD без буферизации на этих отрезках. При переходе с 360p у одного ролика сбросилась позиция. Пропущен 21 кадр из 9750 на отрезках Full HD. В двух сериях по 32 профиля нашлось пять работающих вариантов для узлов провайдера. У проверенных в этих сериях узлов Google ни один не дал подтверждённого ответа. Качество в обычных вкладках выбирают YouTube и пользователь.
+
+На четвёртом ролике при смене видеосервера плеер остановился на отметке 133,5 с и до конца проверки не продолжил воспроизведение. При повторе примерно на отметке 2 мин 29 с видео остановилось на 18 секунд и возобновилось. В это время плеер запрашивал адрес, которого не было среди подтверждённых узлов. Повторный запуск «Реки» снова прошёл две минуты в 1080p. При третьем запуске «Озеро» прошло три минуты в 1080p без проблемного переключения. В отдельной имитации программа за четыре секунды подтвердила новый адрес по DNS после появления имени в памяти тестового стенда. Скорость появления записи в Яндексе неизвестна.
+
+Пока имитация проверки Discord выполнялась 11,55 с, движок применил обновлённый список серверов YouTube за 4,16 с. Из 32 профилей только №14 в этом прогоне получил короткий ответ 204 от проблемного узла. Ранее тот же профиль получал таймауты. При чередовании двух профилей №14 ответил дважды из четырёх, №28 трижды из четырёх. Проверка не гарантирует показ видео.
+
+The [UDP comparison](Checks/UdpPath/README.en.md) is optional. Its [Russian guide](Checks/UdpPath/README.md) includes the same commands and privacy limits.
+
 ## 2.8.1 · Windows
 
 The Windows build passed 186 offline checks and packet filter tests. In a separate signed-out Yandex player, three videos each advanced for 100 seconds at a reported 1080p. Regular-tab playback and live Discord stream recovery without a VPN still need confirmation.

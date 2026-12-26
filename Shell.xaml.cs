@@ -32,7 +32,7 @@ public partial class Shell:Window{
         if(tray.Icon!=icon)tray.Icon=icon;
     }
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(2)};
-    readonly Engine engine=new();
+    readonly EngineGroup engine=new();
     readonly UpdateSession updates=new();
     internal bool Paused=>!running;
     void UpdateClick(object sender,RoutedEventArgs e){
@@ -102,11 +102,20 @@ public partial class Shell:Window{
         Directory.CreateDirectory(folder);
         InitAvatar();
         if(!preview){voice.Discovery+=WatchDiscovery;voice.DiscoveryResult+=FinishDiscovery;}
-        if(!preview)engine.BrowserMedia+=(profile,udp)=>
+        if(!preview)engine.BrowserMedia+=(profile,udp,host,address,port)=>{
+            var source=endpoints;
+            var epoch=System.Threading.Volatile.Read(ref generation);
+            if(address!=null&&!Dispatcher.HasShutdownStarted)
+                Dispatcher.BeginInvoke(new Action(()=>{
+                    if(epoch!=generation||source!=endpoints||!running||VpnHold||shutting||cards[1].Rule.Effective<0)return;
+                    source.Observe(host,address);
+                    if(port>0)SampleTraffic(profile,udp,host,address,port);
+                }));
             Log.Add(ActionKind.BrowserMedia,Area.YouTube,Outcome.Unverified,profile,udp?1:0);
-        if(!preview)engine.VoiceDiscovery+=profile=>{
-            lock(discoveryGate)discoveryReceipt=(DateTime.Now,profile);
-            Log.Add(ActionKind.VoiceDiscovery,Area.Voice,Outcome.Ok,profile);
+        };
+        if(!preview)engine.VoiceDiscovery+=(primary,actual)=>{
+            voice.RecordDiscovery(DateTime.Now,primary,actual);
+            Log.Add(ActionKind.VoiceDiscovery,Area.Voice,Outcome.Ok,actual,primary);
         };
         int[] cfg={0,0,0,8,5,0};
         try{int[]? saved=JsonSerializer.Deserialize<int[]>(File.ReadAllText(Settings));if(saved?.Length==6 && saved.Take(2).All(n=>n>=-1&&n<=32)&&saved[2]>=-1&&saved[2]<=3&&saved.Skip(3).All(n=>n>=0&&n<=31))cfg=saved;}catch{}
@@ -141,7 +150,7 @@ public partial class Shell:Window{
         Closing+=(_,e)=>{if(!quitting){e.Cancel=true;Hide();}};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};
         if(!preview)System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=AddressChanged;
-        Closed+=(_,_)=>{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;timer.Stop();launchLife?.Cancel();updates.Dispose();StopAntigravity();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
+        Closed+=(_,_)=>{StopTraffic();System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;timer.Stop();launchLife?.Cancel();updates.Dispose();StopAntigravity();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
         var rtcTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(650)};
         rtcTimer.Tick+=(_,_)=>PollVoice();
         Loaded+=(_,_)=>rtcTimer.Start();
@@ -177,7 +186,17 @@ public partial class Shell:Window{
         };
     }
     void AddressChanged(object? sender,EventArgs args){
-        if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{if(!shutting){nextVpn=default;ReadVpn();Request();}}));
+        if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{
+            if(shutting)return;
+            nextVpn=default;ReadVpn();
+            if(running&&!VpnHold&&ready){
+                // Even if the adapter name stays the same, a DNS result
+                // obtained before an address notification may now be stale.
+                generation++;CancelDownloads();
+                pending=true;
+                Request();
+            }
+        }));
     }
     void Save(){
         if(preview)return;
@@ -201,7 +220,7 @@ public partial class Shell:Window{
     }
     void Toggle(){
         if(!ready||shutting)return;generation++;CancelDownloads();nextRace=default;nextVpn=default;ReadVpn();
-        running=!running;if(!running){youtube?.Disconnect();launchLife?.Cancel();StopAntigravity();StopTelegram();StopTrace();engine.Stop();}Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
+        running=!running;ResetVoicePolicy();if(!running){ResetVideo();launchLife?.Cancel();StopAntigravity();StopTelegram();engine.Stop();}Log.Add(running?ActionKind.Resume:ActionKind.Pause);error="";engineFaults=0;pending=true;
         foreach(var c in cards){c.Clear();}
         Event(running?Ui.L("Возобновляем работу.","Resuming."):Ui.L("Модуль остановлен пользователем.","Stopped by user."));
         Step();Paint();
@@ -213,7 +232,10 @@ public partial class Shell:Window{
         if(localizing)return;
         if(!ready)return;generation++;CancelDownloads();nextRace=default;
         var c=cards[id];int m=c.Picker.SelectedIndex;
-        if(m<0)return;c.Rule.Mode=m==c.Picker.Items.Count-1?-1:m;c.Clear();
+        if(m<0)return;
+        if(id==1){StopTraffic();mediaChoice.Reset();mediaChoice.Focus(wire?.Video);}
+        c.Rule.Mode=m==c.Picker.Items.Count-1?-1:m;c.Clear();
+        if(id==1&&c.Rule.Effective<0)ResetVideo();
         Log.Add(ActionKind.Mode,(Area)(id+1),c.Rule.Mode<0?Outcome.Off:c.Rule.Mode==0?Outcome.Auto:Outcome.Manual,c.Rule.Effective+1);
         pending=true;Save();Event(c.Name+"  ·  "+c.Picker.SelectedItem);
         Step();
@@ -221,11 +243,15 @@ public partial class Shell:Window{
     int[] Modes()=>cards.Select(c=>c.Rule.Effective).ToArray();
     void Paint(){
         bool enabled=running&&!VpnHold&&engine.Alive;
-        int n=cards.Count(c=>c.Rule.Effective>=0),ok=cards.Count(c=>c.Rule.Effective>=0&&c.Healthy && c.Last?.Verified==true && (c!=cards[1]||c.Last.MediaChecked) && (c!=cards[2]||tg!=null&&!tg.RecentFailure) && (c!=cards[0]||(!voice.Silent&&!voice.Issue&&!voice.Launching)));
+        int browserFlow=signals.Status(wire?.Video,Environment.TickCount64);
+        int relayFlow=youtube?.TransferState??0;
+        int flow=browserFlow>0?browserFlow:relayFlow!=0?relayFlow:browserFlow;
+        int n=cards.Count(c=>c.Rule.Effective>=0),ok=cards.Count(c=>c.Rule.Effective>=0&&c.Healthy && c.Last?.Verified==true && (c!=cards[1]||c.Last.MediaChecked&&flow>=0) && (c!=cards[2]||tg!=null&&!tg.RecentFailure) && (c!=cards[0]||(!voice.Silent&&!voice.Issue&&!voice.StreamFailure&&!voice.Launching)));
         string h=!ready?Ui.L("Подготовка модуля","Preparing engine"):error!=""?Ui.L("Ошибка запуска","Startup error"):!running?Ui.L("Остановлено","Stopped"):n==0?Ui.L("Все сервисы выключены","All services off"):wire==null?Ui.L("Нет прямого подключения","No direct connection"):!enabled?Ui.L("Запускаем Zapret2","Starting Zapret2"):checkedAt==default?Ui.L("Проверяем соединения","Checking connections"):ok==n?Ui.L("Все проверки пройдены","All checks passed"):Ui.L($"Проверки пройдены   {ok} из {n}",$"Checks passed   {ok} of {n}");
         if(n==1 && enabled && wire!=null && checkedAt!=default)h=ok==1?Ui.L("Проверки пройдены","Checks passed"):Ui.L("Есть сбой соединения","Connection issue");
         bool waiting=enabled&&cards[1].Rule.Effective>=0&&cards[1].Last is {Ok:true,Verified:true,MediaChecked:false};
         if(waiting&&ok==n-1)h=Ui.L("Ждём видеосервер YouTube","Waiting for YouTube video server");
+        if(running&&engine.Partial){h=Ui.L("Часть правил недоступна · повторяем проверку","Some rules unavailable · retrying");}
         if(running&&VpnHold)h=Ui.L("Автопауза · VPN","Paused for VPN");
         Headline.Text=h;
         string hue=error!=""?Card.Red:!running||n==0?Card.Gray:enabled&&wire!=null&&ok==n?Card.Green:!waiting&&checkedAt!=default&&ok==0?Card.Red:Card.Amber;
@@ -244,7 +270,7 @@ public partial class Shell:Window{
         DcLaunch.ToolTip=Ui.L("Сначала выйдите из Discord через трей. Проверим загрузку и выберем адреса на один запуск.","Quit Discord from the tray first. Test downloads and pick addresses for one launch.");
         DcLaunch.Content=dcLaunching?Ui.L("Подбор…","Testing…"):Ui.L("Запустить Discord","Launch Discord");
 
-        foreach(var c in cards)c.Paint(enabled,voice,tg,YtLabel,sessionVoice,running&&VpnHold,youtube?.TransferState??0);
+        foreach(var c in cards)c.Paint(enabled,voice,tg,YtLabel,sessionVoice,running&&VpnHold,flow);
         Race.Text=raceText;
         Race.ToolTip=Ui.L("Нажмите «Рейтинг и история», чтобы посмотреть все замеры.","Open Rankings and history for all results.");
         if(inspector?.IsVisible==true)inspector.Sync();
@@ -260,7 +286,7 @@ public partial class Shell:Window{
         tray.Text="EchiZAP  ·  "+h;
     }
     void Problem(Exception e){
-        generation++;CancelDownloads();
+        ResetVideo();generation++;CancelDownloads();
         Log.Add(ActionKind.Fault,Area.Engine,SupportLog.Error(e));
         error=e.Message;StopAntigravity();running=false;pending=false;
         StopTelegram();try{StopTrace();engine.Stop();}catch{}
@@ -269,6 +295,20 @@ public partial class Shell:Window{
     }
     string videoScope="false";
     VideoEndpoints endpoints=new();
+    readonly DiscordAddresses discordAddresses=new();
+    System.Threading.CancellationTokenSource? addressLife;
+    System.Net.IPAddress[] appliedDiscord=[],discordScope=[];
+    async Task<bool> ReadDiscordScope(){
+        if(preview||cards[0].Rule.Effective<0||!SecureDns.Protected){discordScope=[];return true;}
+        if(discordAddresses.Due){
+            using var life=addressLife=new System.Threading.CancellationTokenSource();
+            try{await discordAddresses.Resolve(life.Token);}
+            catch(OperationCanceledException) when(life.IsCancellationRequested){return false;}
+            finally{if(addressLife==life)addressLife=null;}
+        }
+        discordScope=discordAddresses.Last;
+        return !pending&&!VpnHold&&running&&!shutting;
+    }
     DateTime nextVideo;
     async void Step(){
         if(busy||!ready||shutting)return;
@@ -288,13 +328,14 @@ public partial class Shell:Window{
             }
             if(!running||pending||shutting||!Modes().Any(n=>n>=0))return;
             bool videoDue=cards[1].Rule.Effective>=0&&DateTime.UtcNow>=nextVideo;
-            if(configuring||DateTime.Now>=next||refreshRequested||videoDue){
+            bool discordDue=!preview&&cards[0].Rule.Effective>=0&&SecureDns.Protected&&discordAddresses.Due;
+            if(configuring||DateTime.Now>=next||refreshRequested||videoDue||discordDue){
                 var detected=await Task.Run(Wire.Detect);
                 if(pending||!running||shutting)return;
                 bool changedAdapter=detected==null?wire!=null:!detected.SameLink(wire)||network!=Catalog.Network(detected);
                 if(changedAdapter){
                     if(wire!=null)SecureDns.Configure(prefs.ProtectedDns);
-                    youtube?.Disconnect();wire=detected;appliedVideo=videoScope="false";nextVideo=default;endpoints=new();
+                    ResetVideo();wire=detected;
                     Log.Add(ActionKind.Network,Area.App,wire==null?Outcome.NoNetwork:Outcome.Connected);
                     foreach(var c in cards)c.Clear();
                     if(wire!=null)LoadNetwork(wire);
@@ -305,49 +346,37 @@ public partial class Shell:Window{
                     refreshRequested=false;StopTrace();engine.Stop();StopTelegram();
                     next=DateTime.Now.AddSeconds(8);return;
                 }
-                bool videoChanged=false;
-                if(cards[1].Rule.Effective<0){youtube?.Disconnect();appliedVideo=videoScope="false";nextVideo=default;endpoints=new();wire=wire with{Video=null};}
-                else if(configuring||changedAdapter||refreshRequested||DateTime.UtcNow>=nextVideo){
+                if(!await ReadDiscordScope())return;
+                bool videoChanged=!discordScope.SequenceEqual(appliedDiscord);
+                if(cards[1].Rule.Effective>=0&&(configuring||changedAdapter||refreshRequested||DateTime.UtcNow>=nextVideo)){
                     var resolver=endpoints;
                     var snapshot=await resolver.Refresh(!preview,configuring||changedAdapter||refreshRequested);
                     if(resolver!=endpoints)return;
                     if(pending||VpnHold||!running||shutting)return;
-                    string found=snapshot.Scope;
-                    nextVideo=DateTime.UtcNow.AddSeconds(preview?60:4);
-                    videoChanged=found!=videoScope;
-                    videoScope=found;
-                    if(wire.Video!=snapshot.Target){
-                        if(snapshot.Target!=null&&!configuring&&!changedAdapter)
-                            Event(Ui.L("YouTube · найден видеосервер. Проверяем соединение.",
-                                "YouTube · found a video server. Checking connection."));
-                        if(wire.Video==null&&snapshot.Target!=null&&cards[1].Rule.Mode==0){
-                            cards[1].Rule.Profile=book.Sets[1].Winner;
-                            videoChanged=true;
-                        }
-                        wire=wire with{Video=snapshot.Target};
-                        cards[1].Clear();fails[1]=0;next=nextRace=default;
-                    }
-                    if(found=="false"&&(videoChanged||configuring||changedAdapter))
-                        Event(Ui.L("YouTube · нет подтверждённых адресов DNS, повторим проверку","YouTube · no verified DNS addresses, retrying"),Card.Amber);
+                    videoChanged|=UpdateVideoScope(snapshot,configuring||changedAdapter);
                 }
                 if(configuring||changedAdapter||videoChanged){
                     Paint();Apply();
-                    await engine.Switch(Engine.Build(Modes(),wire.Index,videoScope),()=>running&&!VpnHold&&!pending&&!shutting);
+                    await engine.Switch(EngineGroup.Plans(Modes(),wire.Index,videoScope,yandexOnly,discordScope),()=>running&&!VpnHold&&!pending&&!shutting);
                     if(pending||!running||shutting)return;
-                    appliedVideo=videoScope;
+                    ScopeApplied();
                 }
                 if(configuring||changedAdapter||refreshRequested||DateTime.Now>=next)SetTelegram();
             }
             if(wire==null)return;
-            if(!engine.Alive){
-                if(DateTime.Now<retryEngine)return;
-                if(++engineFaults>3)throw new Exception(Ui.L("Модуль несколько раз завершился. Проверьте конфликты с другими программами.","Engine stopped repeatedly. Check for conflicts."));
-                Event(Ui.L("Модуль остановился, восстанавливаем работу.","Engine stopped. Recovering."),Card.Amber);
+            if(!engine.Alive&&DateTime.Now>=retryEngine){
+                if(!engine.Partial&&++engineFaults>3)throw new Exception(Ui.L("Модуль несколько раз завершился. Проверьте конфликты с другими программами.","Engine stopped repeatedly. Check for conflicts."));
+                Event(engine.Partial?Ui.L("Часть правил недоступна. Восстанавливаем их без остановки остальных сервисов.","Retrying unavailable rules while the other services stay active."):
+                    Ui.L("Модуль остановился, восстанавливаем работу.","Engine stopped. Recovering."),Card.Amber);
                 Log.Add(ActionKind.Restart,Area.Engine,Outcome.Failed,a:engineFaults);
                 retryEngine=DateTime.Now.AddSeconds(20);
-                Apply();await engine.Switch(Engine.Build(Modes(),wire.Index,videoScope),()=>running&&!VpnHold&&!pending&&!shutting);
+                Apply();await engine.Switch(EngineGroup.Plans(Modes(),wire.Index,videoScope,yandexOnly,discordScope),()=>running&&!VpnHold&&!pending&&!shutting);
             }
             if(VpnHold||pending||!running||shutting)return;
+            if(!engine.Alive&&!engine.Partial)return;
+            if(engine.Alive)engineFaults=0;
+            StartDiscovery();PrimeDiscovered();
+            if(CanRelay)youtube?.Resume();
             if(tg!=null && tg.Sessions>0 && tg.InBytes>0 && lastTg!=tg.Dcs){
                 lastTg=tg.Dcs;Event(Ui.L("Telegram Desktop  ·  есть входящие данные через ","Telegram Desktop  ·  received data from ")+lastTg,Card.Green);
             }
@@ -356,14 +385,18 @@ public partial class Shell:Window{
             if(DateTime.Now<next&&!refreshRequested){Scout();return;}
             bool manual=refreshRequested;
             refreshRequested=false;Paint();
-            var route=wire;
+            var route=wire;var checking=generation;
             PollVoice();
             if(manual||cards[0].Last==null||voice.LaunchStalled&&DateTime.UtcNow-lastDiscordPage>TimeSpan.FromSeconds(60))
                 nextDiscordPage=default;
-            var tasks=cards.Select((c,i)=>c.Rule.Effective<0?Task.FromResult<Report?>(null):Probe(i,route)).ToArray();
-            var results=await Task.WhenAll(tasks);
-            if(pending||!running||shutting)return;
-            var now=checkedAt=DateTime.Now;bool changed=false;
+            var tasks=cards.Select((c,i)=>c.Rule.Effective<0||engine.Partial&&!engine.Serving(i)?Task.FromResult<Report?>(null):Probe(i,route)).ToArray();
+            bool Obsolete()=>checking!=generation||pending||!running||shutting||VpnHold;
+            (Report?[] Results,bool RetryVideo) batch;
+            try{batch=await CheckServices(Task.WhenAll(tasks),route,checking);}
+            catch(Exception) when(Obsolete()){return;}
+            if(Obsolete())return;
+            var (results,retryVideo)=batch;
+            var now=checkedAt=DateTime.Now;bool changed=retryVideo;
             if(Engine.LastError!=""){Log.Add(ActionKind.Fault,Area.Engine,Outcome.Failed);Event(Ui.L("Ошибка правила: ","Rule error — ")+Engine.LastError,Card.Red);Engine.LastError="";}
             if(cards[0].Rule.Effective>=0){
                 if(!voice.NoRoute)UpdateCall();
@@ -396,8 +429,12 @@ public partial class Shell:Window{
                 }else{
                     if(r.RateLimited)continue;
                     if(r.Verified){
-                        fails[i]=r.Ok&&r.Ms<=2500?0:fails[i]+1;
-                        VideoRanking.Add(id,r.Ms,true);
+                        fails[i]=r.Front.Ok&&r.Front.Ms<=2500?0:fails[i]+1;
+                        pageOnly.Add(id,r.Front.Ms,true);
+                        if(r.MediaChecked&&r.MediaProfile is int media){
+                            track.Add(media,r.Data.Ms,true);
+                            if(c.Rule.Mode==0&&mediaChoice.Record(route.Video,media,r,Ranking.Now))Apply();
+                        }
                         if(!r.Ok)nextRace=default;
                     }
                 }
@@ -413,7 +450,7 @@ public partial class Shell:Window{
             Backup();Scout();
             if(voice.Status!=prior&&voice.Silent&&cards[0].Rule.Effective>=0&&!prior.Contains(Ui.L("нет входящих","no incoming")))Event("Discord  ·  "+voice.Status+Ui.L(". Возможна пауза в разговоре.",". Others may be silent."),Card.Amber);
             prior=voice.Status;
-        }catch(Exception) when(VpnHold||!running||shutting){}
+        }catch(Exception) when(VpnHold||!running||shutting||pending){}
         catch(Exception e){Problem(e);}
         finally{
             busy=false;Paint();
@@ -432,6 +469,7 @@ public partial class Shell:Window{
             if(DateTime.UtcNow<discordBackoff)return null;
             if(DateTime.UtcNow>=nextDiscordPage)return await FullDownload(w,cards[0].Rule.Effective,false);
         }
+        if(i==1&&w.Video!=null&&cards[i].Rule.Mode==0)w=w with{MediaCandidate=mediaChoice.Selected??MediaChoice.Bootstrap};
         return await Probes.Matched(i,w,cards[i].Rule.Effective,false);
     }
     async Task InspectApp(){

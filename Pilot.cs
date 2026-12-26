@@ -20,6 +20,7 @@ public partial class Shell{
     internal string WireLabel=>wire?.Name??Ui.L("Нет сети","No network");
     // Page-only results must not teach the persistent media ranking.
     Ranking pageOnly=new();
+    readonly MediaChoice mediaChoice=new();
     Ranking VideoRanking=>wire?.Video==null?pageOnly:book.Sets[1];
     bool scouting;
     DateTime nextRace,nextTg,voiceStarted,voiceFreeze;
@@ -37,9 +38,11 @@ public partial class Shell{
         journalFile=preview?"":Path.Combine(folder,"network-"+network+".json");
         book=Journal.Read(Path.Combine(folder,"network-"+network+".json"));
         Array.Clear(fails);
-        for(int i=0;i<2;i++)cards[i].Rule.Profile=book.Sets[i].Winner;
+        cards[0].Rule.Profile=book.Sets[0].Winner;
+        cards[1].Rule.Profile=book.YouTubePageWinner is >=0 and <32?book.YouTubePageWinner.Value:book.Sets[1].Winner;
+        ResetVoicePolicy();
         sessionVoice=voicePicked=book.VoiceIndex;
-        pageOnly=new();nextRace=nextTg=DateTime.MinValue;mediaTest=0;voiceStarted=default;
+        mediaChoice.Reset();pageOnly=new();nextRace=nextTg=DateTime.MinValue;mediaTest=0;voiceStarted=default;
         rateText="";mediaLast=0;rateAt=Environment.TickCount64;
         raceText=Ui.L("Новая проверка сети   ·   ","Network check   ·   ")+w.Name;
         Apply();
@@ -49,7 +52,7 @@ public partial class Shell{
     }
     void Apply(){
         if(!ready||!running||VpnHold)return;
-        Engine.SetRules(Modes(),book.VoiceIndex,cards[1].Rule.Mode==0 && book.Sets[1].Stats(27,Ranking.Now) is not {Streak:>=2,Age:<900});
+        Engine.SetRules(Modes(),book.VoiceIndex,cards[1].Rule.Mode==0,mediaChoice,book.LockedVoice<0);
     }
     internal void SetVoice(int choice){
         book.LockedVoice=choice;
@@ -57,8 +60,6 @@ public partial class Shell{
         if(!voice.Live)sessionVoice=book.VoiceIndex;
         Apply();Backup();Event("Discord  ·  UDP "+(book.VoiceIndex+1)+Ui.L(" для следующего входа."," on next call."));
     }
-    readonly object discoveryGate=new();
-    (DateTime Time,int Profile) discoveryReceipt;
     VoiceTrace? observer;
     DateTime watching;
     void FinishDiscovery(bool success,int echoes,DateTime t){
@@ -85,59 +86,6 @@ public partial class Shell{
         try{observer=new VoiceTrace(ep.Address,ep.Port,wire.Index,Engine.Root);}
         catch{Log.Add(ActionKind.VoicePackets,Area.Voice,Outcome.Failed);}
     }
-    void PollVoice(){
-        if(observer!=null&&(!running||VpnHold||shutting||!engine.Alive||cards[0].Rule.Effective<0||observer.Expired))StopTrace();
-        if(preview||!ready||!running||VpnHold||shutting||pending||!engine.Alive||cards[0].Rule.Effective<0)return;
-        voice.Read();
-        (DateTime Time,int Profile) receipt;
-        lock(discoveryGate)receipt=discoveryReceipt;
-        // Only change discovery for new connections. Leave live audio and its ranking alone.
-        if(book.LockedVoice<0 && voice.TakeStreamRetry(receipt.Time,receipt.Profile,book.VoiceIndex)){
-            int previous=book.VoiceIndex;
-            book.VoiceIndex=(previous+1)%9;
-            try{Apply();}catch{book.VoiceIndex=previous;throw;}
-            Log.Add(ActionKind.Switch,Area.Voice,Outcome.Backup,book.VoiceIndex+1,previous+1);
-            Event(Ui.L("Discord · повтор трансляции через UDP ","Discord · next stream attempt via UDP ")+(book.VoiceIndex+1),Card.Amber);
-            Paint();
-            return;
-        }
-        if(!voice.RetryRoute)return;
-        if(!voice.Applied(receipt.Time,receipt.Profile,book.VoiceIndex)){
-            voice.Unconfirmed();
-            Log.Add(ActionKind.VoiceDiscovery,Area.Voice,Outcome.Unverified,book.VoiceIndex+1);
-            Event(Ui.L("Discord · нет подтверждения UDP от движка. Замер исключён из рейтинга.",
-                "Discord · no UDP confirmation from the engine. Result excluded from rankings."),Card.Amber);
-            Paint();
-            return;
-        }
-        if(book.LockedVoice>=0)return;
-        try{UpdateCall();Backup();Paint();}
-        catch(Exception e){Problem(e);}
-    }
-    void UpdateCall(){
-        if(voiceStarted!=voice.Connected){
-            voiceStarted=voice.Connected;
-            sessionVoice=voicePicked=book.VoiceIndex;
-        }
-        if(!voice.Live)sessionVoice=voicePicked=book.VoiceIndex;
-        if(!voice.Fresh&&!(voice.VoiceBad&&voice.CanSwitch))return;
-        var table=book.Sets[2];
-        if(voice.Heard||voice.VoiceBad){
-            table.Add(voicePicked,voice.VoiceBad?-1:voice.Rtt,true);
-            if(!voice.VoiceBad && book.LockedVoice<0 && book.VoiceIndex==voicePicked)table.Winner=voicePicked;
-        }
-        if(book.LockedVoice>=0||!voice.VoiceBad||!voice.CanSwitch||(!voice.RetryRoute&&DateTime.Now<voiceFreeze)||book.VoiceIndex!=voicePicked)return;
-        var best=table.Table(9).FirstOrDefault(x=>x.Id!=voicePicked&&x.Wins>=2&&x.Last>=0);
-        int target=best?.Id??Enumerable.Range(1,8).Select(n=>(voicePicked+n)%9).OrderBy(n=>table.Stats(n,Ranking.Now).Count).First();
-        bool failedRoute=voice.RetryRoute;
-        book.VoiceIndex=target;
-        try{Apply();}catch{book.VoiceIndex=voicePicked;throw;}
-        voice.Switched();voiceFreeze=DateTime.Now.AddMinutes(2);
-        if(failedRoute)sessionVoice=target;
-        string msg=failedRoute?Ui.L($"Discord · нет маршрута RTC. Следующая попытка — UDP {target+1}.",$"Discord · no RTC route. Next attempt uses UDP {target+1}."):Ui.L("Голос  ·  UDP ","Voice  ·  UDP ")+(target+1)+Ui.L(" для следующего подключения. Текущий звонок сохранён."," on next connection. The current call is preserved.");
-        Log.Add(ActionKind.Switch,Area.Voice,Outcome.Backup,target+1,voicePicked+1);
-        book.Record(msg);Event(msg,Card.Amber);Notify(msg);
-    }
     void UpdateRates(){
         long seen=System.Threading.Interlocked.Read(ref Engine.VideoAt);
         rateText=seen>0&&Environment.TickCount64-seen<30000?
@@ -154,16 +102,17 @@ public partial class Shell{
     bool Choose(int i,bool emergency=false){
         var c=cards[i];var r=c.Rule;
         if(r.Mode!=0 || c.Last==null)return false;
-        // A faster redirector says nothing about the path used for actual video.
-        if(i==1&&wire?.Video==null&&fails[i]<3)return false;
+        // Do not rotate a healthy front-end after an unrelated CDN timeout.
+        if(i==1&&fails[i]<3)return false;
         int old=r.Profile;
-        var ranking=i==1?VideoRanking:book.Sets[i];
+        var ranking=i==1?pageOnly:book.Sets[i];
         if(i==0&&voice.Fresh&&!emergency&&fails[i]<3&&ranking.DiscordStats(old,Ranking.Now).Streak<2)return false;
         int target=i==0?ranking.SelectDiscord(old,emergency||fails[i]>=3,Ranking.Now):ranking.Select(old,emergency||fails[i]>=3);
         if(target==old)return false;
         bool fallback=emergency||fails[i]>=3||(i==0?ranking.DiscordStats(old,Ranking.Now).Streak>0:ranking.Stats(old,Ranking.Now).Streak>=3);
         r.Profile=target;fails[i]=0;
         try{Apply();}catch{r.Profile=ranking.Winner=old;throw;}
+        if(i==1)book.YouTubePageWinner=target;
         Log.Add(ActionKind.Switch,(Area)(i+1),fallback?Outcome.Backup:Outcome.Faster,target+1,old+1);
         string reason=fallback?Ui.L("резерв","backup"):Ui.L("выше рейтинг","higher ranking");
         string text=Ui.L($"{c.Name}  ·  {old+1:00} → {target+1:00}  ·  {reason}, новые соединения",$"{c.Name}  ·  {old+1:00} → {target+1:00}  ·  {reason}, new connections");
@@ -185,7 +134,8 @@ public partial class Shell{
                     var full=await FullDownload(w,candidate,true);
                     return full==null?null:(s,candidate,full);
                 }
-                int id=VideoRanking.Candidate(rule.Profile);
+                int id=w.Video==null||fails[1]>=3?pageOnly.Candidate(rule.Profile):
+                    VideoRanking.Candidate(mediaChoice.Selected??MediaChoice.Bootstrap);
                 return (s,id,await Probes.Matched(s,w,id,false));
             }
             var tests=new[]{Check(0),Check(1)};
@@ -202,8 +152,17 @@ public partial class Shell{
                 Log.Probe(s,id+1,r,true);
                 if(r.RateLimited){rateLimit=true;continue;}
                 var b=book.Sets[s];
-                if(s==0)b.RecordDiscord(id,r,false);else VideoRanking.Add(id,r.Verified?r.Ms:-2,false);
-                if(!busy && !dcLaunching && !pending && cards[s].Rule.Mode==0)Choose(s);
+                if(s==0)b.RecordDiscord(id,r,false);
+                else{
+                    pageOnly.Add(id,r.Verified?r.Front.Ms:-2,false);
+                    if(r.MediaChecked)b.Add(id,r.Verified?r.Data.Ms:-2,false);
+                }
+                if(!busy && !dcLaunching && !pending && cards[s].Rule.Mode==0){
+                    if(s==1&&mediaChoice.TryAlternative(cards[1].Last,r,id)){
+                        Apply();next=DateTime.Now.AddSeconds(2);
+                        Event(Ui.L("YouTube · видеосервер ответил через профиль ","YouTube · media server responded via profile ")+(id+1));
+                    }else Choose(s);
+                }
             }
             var counts=new[]{book.Sets[0].ConfirmedCount,book.Sets[1].ConfirmedCount};
             bool exploring=cards[1].Rule.Mode==0 && VideoRanking.ConfirmedCount<32 && VideoRanking.Samples.Select(x=>x.Id).Distinct().Count()<32;

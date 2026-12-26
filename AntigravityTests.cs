@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Linq;
 using System.Net.Sockets;
 using System.Net.Security;
 using System.Security.Cryptography;
@@ -13,7 +15,74 @@ namespace EchiZAP;
 
 internal static class AntigravityTests {
     const string Host="cloudcode-pa.googleapis.com";
+    internal static async Task Live(){
+        Directory.CreateDirectory(Options.Home);
+        using var output=new StreamWriter(Path.Combine(Options.Home,"antigravity-test.log")){AutoFlush=true};
+        using var relay=new Antigravity((src,dst)=>AntigravityLaunch.Owner(src,dst)==Environment.ProcessId,new AntigravityRoutes());
+        using var client=new HttpClient(new SocketsHttpHandler{
+            UseCookies=false,AllowAutoRedirect=false,UseProxy=true,
+            Proxy=new WebProxy("http://127.0.0.1:"+relay.Port)
+        }){Timeout=TimeSpan.FromSeconds(14)};
+        int successes=0;
+        var names=new[]{Host,"daily-cloudcode-pa.googleapis.com","aicode.googleapis.com","generativelanguage.googleapis.com"};
+        foreach(var name in names){
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            try{
+                int before=relay.Replies;
+                using var head=new HttpRequestMessage(HttpMethod.Head,"https://"+name+"/");
+                using var response=await client.SendAsync(head,HttpCompletionOption.ResponseHeadersRead);
+                int status=(int)response.StatusCode;
+                if(relay.Replies<=before||relay.ProviderName==""||status is <200 or >=500 or 403 or 407 or 421 or 429)throw new IOException();
+                output.WriteLine($"{name} {relay.ProviderName} TLS verified HEAD {status} {timer.ElapsedMilliseconds} ms");
+                successes++;
+            }catch(Exception e){output.WriteLine($"{name} failed {e.GetType().Name} {timer.ElapsedMilliseconds} ms");}
+        }
+        output.WriteLine($"Transport {successes}/{names.Length}; account and Gemini inference not tested");
+        if(successes!=names.Length)Environment.ExitCode=1;
+    }
+    static async Task Smart(Action<bool,string> check){
+        check(AntigravityRoutes.Accepts(Host)&&AntigravityRoutes.Accepts("daily-cloudcode-pa.googleapis.com")&&
+            new[]{"accounts.google.com","oauth2.googleapis.com","www.googleapis.com","google.com","youtube.com",Host+".evil",Host+":443","evil"+Host}.All(n=>!AntigravityRoutes.Accepts(n)),
+            "SmartDNS only for exact Antigravity APIs, no sign-in or shared sites");
+        check(new[]{"127.0.0.1","169.254.169.254","10.0.0.1","192.168.1.1","::1","8.47.69.0","142.250.1.1"}.All(s=>!AntigravityRoutes.Candidate(IPAddress.Parse(s))),
+            "SmartDNS rejects private, link-local, direct Google and placeholder addresses");
+        var wire=new Wire("test",1,IPAddress.Loopback);
+        var ip1=IPAddress.Parse("93.184.216.34");
+        var ip2=IPAddress.Parse("93.184.216.35");
+        int queries=0,probes=0,dials=0;
+        DnsPool.Server Test(string label,IPAddress address)=>new(label,(h,t,c)=>{
+            if(h!=Host||t!=1)throw new Exception("Query scope");
+            Interlocked.Increment(ref queries);
+            return Task.FromResult(new DnsMessage.Answer([address],45));
+        });
+        Task<Socket> Dial(Wire w,IPAddress ip,CancellationToken cancel){
+            Interlocked.Increment(ref dials);
+            return Task.FromResult(new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp));
+        }
+        Task Validate(Wire w,string h,IPAddress address,CancellationToken c){
+            Interlocked.Increment(ref probes);
+            if(!address.Equals(ip2))throw new IOException("TLS unavailable");
+            return Task.CompletedTask;
+        }
+        using var stop=new CancellationTokenSource(5000);
+        using var smart=new AntigravityRoutes([Test("first",ip1),Test("backup",ip2)],Validate,Dial);
+        try{using var unexpected=await smart.OpenSmart(wire,"accounts.google.com",stop.Token);throw new Exception("Scope");}
+        catch(IOException){check(queries==0,"SmartDNS blocked before querying an authentication endpoint");}
+        using(var success=await smart.OpenSmart(wire,Host,stop.Token))
+            check(queries==2&&probes==2&&dials==1&&smart.LastProvider=="backup","SmartDNS verifies the fallback before forwarding");
+        using(var reuse=await smart.OpenSmart(wire,Host,stop.Token))
+            check(queries==2&&probes==2&&dials==2,"SmartDNS reuses only a verified choice on the same adapter");
+        using(var changed=await smart.OpenSmart(wire with{Index=2},Host,stop.Token))
+            check(probes==4&&dials==3,"SmartDNS link change requires a new certificate probe");
+        smart.Reject(Host,ip2);
+        using(var retry=await smart.OpenSmart(wire with{Index=2},Host,stop.Token))
+            check(probes==6&&dials==4,"SmartDNS evicts a failed upstream");
+        using var blocked=new AntigravityRoutes([Test("local",IPAddress.Loopback)],Validate,Dial);
+        try{using var unexpected=await blocked.OpenSmart(wire,Host,stop.Token);throw new Exception("Private address");}
+        catch(IOException){check(probes==6&&dials==4,"No direct fallback or private connection on SmartDNS failure");}
+    }
     internal static async Task Run(Action<bool,string> check){
+        await Smart(check);
         string Line(string host)=>"CONNECT "+host+":443 HTTP/1.1";
         foreach(string host in new[]{"127.0.0.1","[::1]","www.google.com","avito.ru","mail.google.com",
             "drive.google.com",Host+".evil",Host+"@example.org","*.googleapis.com","evil"+Host,Host+":80"})

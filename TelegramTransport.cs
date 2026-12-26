@@ -66,10 +66,12 @@ internal sealed class TgUpstream:IDisposable {
     ClientWebSocket? ws;
     Stream? tcp;
     internal byte[]? ProxyKey;
+    internal PublicNode? ProxyNode;
     HttpMessageInvoker? invoker;
-    internal static TgUpstream PublicProxy(Stream stream,byte[] key)=>new(){tcp=stream,Kind="MTProxy",PathId=4,ProxyKey=key};
-    internal static TgUpstream ForTest(NetworkStream stream)=>new(){tcp=stream};
+    internal static TgUpstream PublicProxy(Stream stream,byte[] key,PublicNode node)=>new(){tcp=stream,Kind="MTProxy",PathId=4,ProxyKey=key,ProxyNode=node};
+    internal static TgUpstream ForTest(NetworkStream stream,int path=0)=>new(){tcp=stream,PathId=path,Kind="Loopback"};
     internal bool Open=>ws?.State==WebSocketState.Open;
+    internal bool FromPool;
     internal long TcpAt,TlsAt;
     internal string Kind="";
     internal int PathId;
@@ -111,16 +113,21 @@ internal sealed partial class TelegramBridge:IDisposable {
     readonly CancellationTokenSource life=new();
     readonly TcpListener listener;
     readonly SemaphoreSlim capacity=new(72);
+    internal Func<Wire,int,bool,int,CancellationToken,Task<TgUpstream>> OpenDirect{get;init;}=TgUpstream.Connect;
     readonly ConcurrentDictionary<short,int> preferred=new();
     readonly ConcurrentDictionary<int,string> lastPath=new();
-    public string Used=>string.Join(" + ",lastPath.Values.Distinct().OrderBy(x=>x));
+    public string Used{
+        get{
+            var live=active.Where(x=>x.Value>0).Select(x=>x.Key.Kind).Distinct().OrderBy(x=>x).ToArray();
+            return live.Length>0?string.Join(" + ",live):string.Join(" + ",lastPath.Values.Distinct().OrderBy(x=>x));
+        }
+    }
     public async Task<Report> Measure(){
         async Task<Sample> Test(short id){
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
             timeout.CancelAfter(9000);
             try{
                 var sw=Stopwatch.StartNew();
-                var current=Adapter;
                 using var conn=await Route(id,timeout.Token,true);
                 lastPath[id]=conn.Kind;
                 int ms=(int)sw.ElapsedMilliseconds;
@@ -130,40 +137,42 @@ internal sealed partial class TelegramBridge:IDisposable {
         var values=await Task.WhenAll(Test(2),Test(4));
         return new Report(values[0],values[1],"DC2","DC4");
     }
-    readonly ConcurrentDictionary<int,int> active=new();
+    readonly ConcurrentDictionary<(int Id,string Kind),int> active=new();
     public long MediaBytes;
-    readonly ConcurrentDictionary<(short,int),long> rejected=new(),confirmed=new();
-    async Task VerifyRoute(TgUpstream up,short id,Wire current,CancellationToken cancel){
-        var key=(id,up.PathId);
-        try{
-            await BridgeTests.Confirm(up,id,cancel);
-            if(!current.SameLink(Adapter))throw new IOException();
-            rejected.TryRemove(key,out _);
-            confirmed[key]=Environment.TickCount64+300000;
-        }catch{
-            if(!cancel.IsCancellationRequested&&current.SameLink(Adapter)){
-                confirmed.TryRemove(key,out _);
-                rejected[key]=Environment.TickCount64+25000;
-            }
-            throw;
-        }
+    readonly ConcurrentDictionary<(short,int),(bool Ok,long Until,long SlowUntil)> status=new();
+    internal void Remember(short dc,int path,bool passed,long ms=0){
+        if(path is <0 or >3)return;
+        long now=Environment.TickCount64;
+        status[(dc,path)]=(passed,now+(passed?300000:25000),passed&&ms>=1000?now+45000:0);
     }
+    internal bool Known(short dc,int path,bool passed)=>status.TryGetValue((dc,path),out var s)&&s.Ok==passed&&s.Until>Environment.TickCount64;
+    bool DeferSlowMedia(short dc,int path){
+        if(Choice!=0||dc is not (-2 or -4)||path is not (0 or 1))return false;
+        long now=Environment.TickCount64;
+        return status.GetValueOrDefault((dc,path)).SlowUntil>now&&
+            status.GetValueOrDefault((dc,1-path)).SlowUntil<=now&&!Known(dc,1-path,false);
+    }
+    internal sealed record Transfer(short Dc,int Path,long OpenMs,long FirstMs,bool Reused);
+    internal volatile Transfer? LastTransfer;
     public void Favor(short dc,int path){if(Choice==0)preferred[dc]=path;}
-    public int Preferred(short dc)=>Choice switch{1=>0,2=>2,3=>3,_=>preferred.GetValueOrDefault(dc,0)};
+    // Both names use Telegram's shared endpoint. Cold media connections try
+    // the main name first until per-network evidence identifies a better one.
+    public int Preferred(short dc)=>Choice switch{1=>0,2=>2,3=>3,_=>preferred.GetValueOrDefault(dc,dc is -2 or -4?1:0)};
     public async Task<int> TestRoute(short id,int path){
-        var current=Adapter;
+        var current=Adapter;int epoch=poolEpoch;
         try{
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
             timeout.CancelAfter(4300);
             var sw=Stopwatch.StartNew();
-            using var up=await TgUpstream.Connect(current,Math.Abs((int)id),id<0,path,timeout.Token);
-            await VerifyRoute(up,id,current,timeout.Token);
-            if(!current.SameLink(Adapter))return -2;
-            rejected.TryRemove((id,path),out _);
-            return (int)sw.ElapsedMilliseconds;
+            using var up=await OpenDirect(current,Math.Abs((int)id),id<0,path,timeout.Token);
+            await BridgeTests.Confirm(up,id,timeout.Token);
+            if(epoch!=poolEpoch||!current.SameLink(Adapter))return -2;
+            int ms=(int)sw.ElapsedMilliseconds;
+            Remember(id,path,true,ms);
+            return ms;
         }catch{
-            if(life.IsCancellationRequested||!current.SameLink(Adapter))return -2;
-            rejected[(id,path)]=Environment.TickCount64+25000;
+            if(life.IsCancellationRequested||epoch!=poolEpoch||!current.SameLink(Adapter))return -2;
+            Remember(id,path,false);
             return -1;
         }
     }
@@ -171,17 +180,19 @@ internal sealed partial class TelegramBridge:IDisposable {
     public string Link=>"tg://proxy?server=127.0.0.1&port="+Port+"&secret=dd"+Convert.ToHexString(secret).ToLowerInvariant();
     public volatile Wire Adapter;
     public void Update(Wire w,int choice){
-        if(!Adapter.SameLink(w) || Choice!=choice){preferred.Clear();confirmed.Clear();rejected.Clear();ResetPool();lastPath.Clear();}
+        if(!Adapter.SameLink(w) || Choice!=choice){ResetPool();preferred.Clear();status.Clear();lastPath.Clear();failed.Clear();}
         Adapter=w;Choice=choice;
     }
     public volatile int Choice;
     public int Sessions=>active.Values.Sum();
     public long InBytes,OutBytes;
-    public string Dcs=>string.Join(", ",active.Where(x=>x.Value>0).Select(x=>x.Key).OrderBy(x=>x).Select(x=>"DC"+x));
-    public int LastFailed;
-    public long FailTime;
-    public bool RecentFailure=>LastFailed!=0 && Environment.TickCount64-Interlocked.Read(ref FailTime)<45000;
-    bool closed;
+    public string Dcs=>string.Join(", ",active.Where(x=>x.Value>0).Select(x=>x.Key.Id).Distinct().OrderBy(x=>x).Select(x=>"DC"+x));
+    // DC4 messages and -4 media can fail independently. A healthy chat must
+    // not clear a recent failure to fetch media from that data center.
+    readonly ConcurrentDictionary<short,long> failed=new();
+    public int LastFailed=>failed.Where(x=>x.Value>Environment.TickCount64).OrderByDescending(x=>x.Value).Select(x=>x.Key).FirstOrDefault();
+    public bool RecentFailure=>LastFailed!=0;
+    volatile bool closed;
     internal TelegramBridge(Wire w,string? store,int choice=0){
         Adapter=w;Choice=choice;
         int port=0;
@@ -221,7 +232,9 @@ internal sealed partial class TelegramBridge:IDisposable {
         }
     }
     async Task Handle(TcpClient conn,CancellationToken ct){
-        int session=0,validated=0;
+        (int Id,string Kind)? session=null;
+        int epoch=poolEpoch;
+        short validated=0;
         using var cts=CancellationTokenSource.CreateLinkedTokenSource(ct);
         using(conn)try{
             conn.NoDelay=true;
@@ -236,30 +249,84 @@ internal sealed partial class TelegramBridge:IDisposable {
             short dc=BitConverter.ToInt16(hello,60);
             int id=Math.Abs((int)dc);
             if(!TgUpstream.Dc.ContainsKey(id))return;
-            validated=id;
+            validated=dc;
+            epoch=poolEpoch;
             cts.CancelAfter(Timeout.Infinite);
             var started=Environment.TickCount64;
             using var upstream=await Route(dc,cts.Token);
-            Interlocked.Exchange(ref LastConnect,Environment.TickCount64-started);
-            SupportLog.Current.Add(ActionKind.Connection,Area.Telegram,Outcome.Connected,upstream.PathId+1,dc,(int)LastConnect);
-            Refill(dc,upstream.PathId);
+            long opened=Environment.TickCount64-started;
             using var relay=new TgPipe(dc,protocol,upstream.ProxyKey);
+            void Failed(){
+                if(epoch!=poolEpoch||ct.IsCancellationRequested)return;
+                Remember(dc,upstream.PathId,false);
+                if(upstream.ProxyNode is {} node)Pool?.Reject(node,dc);
+                failed[dc]=Environment.TickCount64+45000;
+                SupportLog.Current.Add(ActionKind.Fault,Area.Telegram,Outcome.NoReply,upstream.PathId+1,dc);
+            }
             cts.CancelAfter(9000);
-            await upstream.Write(relay.Header,cts.Token);cts.CancelAfter(Timeout.Infinite);
-            session=id;active.AddOrUpdate(id,1,(_,v)=>v+1);
-            if(LastFailed==id)LastFailed=0;
-            var send=Push(stream,fromClient,relay,upstream,protocol,cts.Token);
-            var receive=Pull(stream,toClient,relay,upstream,dc<0,cts.Token);
-            await Task.WhenAny(send,receive);cts.Cancel();
-            try{await Task.WhenAll(send,receive);}catch{}
+            try{await upstream.Write(relay.Header,cts.Token);}
+            catch{Failed();return;}
+            cts.CancelAfter(Timeout.Infinite);
+            void Received(long waitMs){
+                if(ct.IsCancellationRequested)return;
+                session=(id,upstream.Kind);
+                active.AddOrUpdate(session.Value,1,(_,v)=>v+1);
+                if(epoch!=poolEpoch)return;
+                Interlocked.Exchange(ref LastConnect,opened);
+                LastTransfer=new(dc,upstream.PathId,opened,waitMs,upstream.FromPool);
+                Remember(dc,upstream.PathId,true,opened+waitMs);
+                failed.TryRemove(dc,out _);
+                SupportLog.Current.Add(ActionKind.Connection,Area.Telegram,Outcome.Connected,upstream.PathId+1,dc,(int)opened,(int)waitMs,upstream.FromPool?1:0);
+                if(upstream.Open){
+                    int next=DeferSlowMedia(dc,upstream.PathId)?1-upstream.PathId:upstream.PathId;
+                    if(next==upstream.PathId||Known(dc,next,true))Refill(dc,next);
+                }
+            }
+            if(!await Forward(stream,fromClient,toClient,relay,upstream,protocol,dc<0,cts.Token,Received))Failed();
         }catch{
-            if(validated!=0&&!ct.IsCancellationRequested){SupportLog.Current.Add(ActionKind.Fault,Area.Telegram,Outcome.Failed,a:validated);LastFailed=validated;Interlocked.Exchange(ref FailTime,Environment.TickCount64);}
+            if(validated!=0&&epoch==poolEpoch&&!ct.IsCancellationRequested){
+                SupportLog.Current.Add(ActionKind.Fault,Area.Telegram,Outcome.Failed,a:validated);
+                failed[validated]=Environment.TickCount64+45000;
+            }
         }finally{
-            if(session!=0)active.AddOrUpdate(session,0,(_,v)=>Math.Max(0,v-1));
+            if(session is {} key)active.AddOrUpdate(key,0,(_,v)=>Math.Max(0,v-1));
             capacity.Release();
         }
     }
-    async Task Push(NetworkStream c,TransportCipher from,TgPipe relay,TgUpstream server,uint tag,CancellationToken ct){
+    // A WebSocket upgrade is not an MTProto response. Start a deadline only
+    // when the first client packet is ready. Never replay it on a second route.
+    internal async Task<bool> Forward(NetworkStream stream,TransportCipher from,TransportCipher to,TgPipe relay,TgUpstream upstream,
+        uint protocol,bool media,CancellationToken stop,Action<long> received,int replyMs=9000){
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(stop);
+        object gate=new();
+        bool waiting=false,replied=false,writing=false;
+        long sentAt=0;
+        void Sending(bool start){
+            lock(gate){
+                writing=start;
+                if(!start||replied)return;
+                sentAt=Environment.TickCount64;waiting=true;limit.CancelAfter(replyMs);
+            }
+        }
+        void Incoming(){
+            long waitMs;
+            lock(gate){
+                waitMs=waiting?Environment.TickCount64-sentAt:0;
+                replied=true;limit.CancelAfter(Timeout.Infinite);
+            }
+            received(waitMs);
+        }
+        var send=Push(stream,from,relay,upstream,protocol,limit.Token,Sending);
+        var receive=Pull(stream,to,relay,upstream,media,limit.Token,Incoming);
+        await Task.WhenAny(send,receive);
+        // A local client can close an unused socket or abandon a request.
+        // A local disconnect alone must not penalize the server.
+        bool remoteEnded=receive.IsCompleted||limit.IsCancellationRequested;
+        limit.Cancel();
+        try{await Task.WhenAll(send,receive);}catch{}
+        return stop.IsCancellationRequested||!waiting||replied||(!remoteEnded&&!writing);
+    }
+    async Task Push(NetworkStream c,TransportCipher from,TgPipe relay,TgUpstream server,uint tag,CancellationToken ct,Action<bool>? sending=null){
         var header=new byte[4];
         while(true){
             int h=tag==0xefefefef?1:4;
@@ -279,15 +346,19 @@ internal sealed partial class TelegramBridge:IDisposable {
                 header.AsSpan(0,h).CopyTo(buffer);
                 await c.ReadExactlyAsync(buffer.AsMemory(h,size),ct);from.Apply(buffer.AsSpan(h,size));
                 relay.Send.Apply(buffer.AsSpan(0,h+size));
-                await server.Write(buffer.AsMemory(0,h+size),ct);Interlocked.Add(ref OutBytes,h+size);
+                sending?.Invoke(true);
+                await server.Write(buffer.AsMemory(0,h+size),ct);
+                sending?.Invoke(false);sending=null;
+                Interlocked.Add(ref OutBytes,h+size);
             }finally{ArrayPool<byte>.Shared.Return(buffer,true);}
         }
     }
-    async Task Pull(NetworkStream c,TransportCipher to,TgPipe relay,TgUpstream server,bool media,CancellationToken ct){
+    async Task Pull(NetworkStream c,TransportCipher to,TgPipe relay,TgUpstream server,bool media,CancellationToken ct,Action? incoming=null){
         var b=ArrayPool<byte>.Shared.Rent(65536);
         try{
             int n;
             while((n=await server.Read(b,ct))>0){
+                incoming?.Invoke();incoming=null;
                 relay.Receive.Apply(b.AsSpan(0,n));to.Apply(b.AsSpan(0,n));
                 await c.WriteAsync(b.AsMemory(0,n),ct);Interlocked.Add(ref InBytes,n);if(media)Interlocked.Add(ref MediaBytes,n);
             }

@@ -20,16 +20,18 @@ internal static class CommunityTests{
             using var restored=new Community(wire,home);
             if(restored.Working!=0||restored.Saved!=pool.Saved)throw new IOException();
             Print("Cache restored, startup revalidation required");
-            foreach(short dc in new short[]{2,4}){
-                if(pool.Pick(dc) is {} proxy){
-                    int ms=await proxy.Test(wire,dc,CancellationToken.None);
-                    Print($"DC{dc} fresh confirmation {ms} ms");
-                    if(ms<0)continue;
+            int ok=0;
+            foreach(short dc in new short[]{2,4,-2,-4}){
+                if(pool.Pick(dc)==null){Print($"DC{dc} no candidate");continue;}
+                try{
                     using var timeout=new CancellationTokenSource(9000);
                     await BridgeTests.ThroughLoopback(bridge,dc,timeout.Token);
                     Print($"DC{dc} loopback via public MTProxy OK");
-                }
+                    ok++;
+                }catch(Exception e){Print($"DC{dc} failed {e.GetType().Name}");}
             }
+            Print($"public loopback {ok}/4");
+            if(ok!=4)Environment.ExitCode=1;
             Print("DONE");
         }catch(Exception e){Print("FAIL "+e.GetType().Name);Environment.ExitCode=1;}
         finally{

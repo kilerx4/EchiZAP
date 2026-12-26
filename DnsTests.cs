@@ -59,6 +59,22 @@ internal static class DnsTests {
         using var dead=new DnsPool(new DnsPool.Server("offline",(_,_,_)=>throw new IOException()));
         try{await dead.Lookup(host,1,default);throw new Exception("insecure fallback");}
         catch(IOException){check(true,"DoH all unavailable fails closed");}
+        const string video="rr2---sn-1234-ab.googlevideo.com";
+        var edge=IPAddress.Parse("93.184.216.34");
+        var other=IPAddress.Parse("93.184.216.35");
+        var google=IPAddress.Parse("142.251.155.17");
+        DnsPool.Server Mock(string provider,IPAddress[] ip,int ttl)=>new(provider,(_,_,_)=>
+            Task.FromResult(new DnsMessage.Answer(ip,ttl)));
+        using var v=new DnsPool(Mock("Cloudflare",[edge,google],90),Mock("Quad9",[edge,other],11));
+        var accepted=await v.VideoAnswer(video,default);
+        check(accepted.Ips.SequenceEqual(new[]{edge,google})&&accepted.Seconds==11,
+            "video DNS accepts only current common provider addresses and honors shortest TTL");
+        using var duplicate=new DnsPool(Mock("Cloudflare",[edge],120),Mock("Cloudflare",[edge],120));
+        using var expired=new DnsPool(Mock("Quad9",[edge],0),Mock("Cloudflare",[edge],100));
+        check((await duplicate.VideoAnswer(video,default)).Ips.Length==0&&(await expired.VideoAnswer(video,default)).Ips.Length==0,
+            "one resolver twice or an expired reply cannot confirm an ISP media server");
+        check((await v.VideoAnswer(video+".example.org",default)).Ips.Length==0,
+            "video DNS refuses names outside media domains");
         using var stop=new CancellationTokenSource();
         stop.Cancel();
         try{await pool.Lookup(host,1,stop.Token);throw new Exception("cancelled");}

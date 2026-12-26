@@ -68,7 +68,14 @@ jobs:
           $check = Start-Process -FilePath $files[0].FullName -ArgumentList '--check-scope' -WindowStyle Hidden -PassThru
           if (!$check.WaitForExit(60000) -or $check.ExitCode -ne 0) { throw 'Driver filter tests failed' }
           $scope = Get-Content "$env:LOCALAPPDATA\EchiZAP\scope-test.log"
-          if ($scope[-1] -ne 'DONE' -or $scope -notcontains 'OK 8 ISP cache decisions: exact address, neighbor, port and direction' -or $scope -notcontains 'OK 309 exact YouTube IP, adjacent Google, DNS failure decisions' -or $scope -notcontains 'OK 798 synthetic IPv4/IPv6 packet decisions' -or $scope -notcontains 'OK 1498 extra DNS, DoH, TLS, QUIC, UDP and direction decisions' -or $scope -notcontains 'OK 210 split handshake and encrypted record decisions' -or $scope -notcontains 'OK 77 exclusions on other adapters') { throw 'Missing scope checks' }
+          if ($scope[-1] -ne 'DONE' -or $scope -notcontains 'OK 8 ISP cache decisions: exact address, neighbor, port and direction' -or $scope -notcontains 'OK 309 exact YouTube IP, adjacent Google, DNS failure decisions' -or $scope -notcontains 'OK 798 synthetic IPv4/IPv6 packet decisions' -or $scope -notcontains 'OK 1988 extra DNS, DoH, TLS, QUIC, UDP and direction decisions' -or $scope -notcontains 'OK 210 split handshake and encrypted record decisions' -or $scope -notcontains 'OK 77 exclusions on other adapters') { throw 'Missing scope checks' }
+          foreach ($check in @('OK 640 exact YouTube addresses and 24 Discord additions, no adjacent IPs',
+                               'OK passive handoff leaves confirmed media, voice and Telegram workers running',
+                               'OK Yandex PID-bound SOCKET and FLOW filters compile',
+                               'OK 8 Yandex passive tuple decisions including wrong port, neighbour and SYN',
+                               'OK passive-only IPs excluded from the general browser profile')) {
+            if ($scope -notcontains $check) { throw "Missing isolation check $check" }
+          }
           $scope
       - name: Publish one verified asset
         shell: pwsh
@@ -82,7 +89,11 @@ jobs:
           $body = Get-Content -LiteralPath $file -Encoding utf8 -Raw
           if (!$body.Contains('/download/' + $env:RELEASE_TAG + '/EchiZAP.exe')) { throw 'Missing current download link' }
           ($body.TrimEnd() + [Environment]::NewLine + [Environment]::NewLine + "## SHA-256" + [Environment]::NewLine + [Environment]::NewLine + '- **EchiZAP.exe** — '+[char]96+$sha+[char]96) | Set-Content -Encoding utf8 -LiteralPath $notes
-          gh release create $env:RELEASE_TAG $exe --verify-tag --title "EchiZAP $env:RELEASE_TAG" --notes-file $notes
+          $preview = $body.Contains('<!-- EchiZAP prerelease -->')
+          $options = @()
+          if ($preview) { $options = @('--prerelease','--latest=false') }
+          gh release create $env:RELEASE_TAG $exe --verify-tag --title "EchiZAP $env:RELEASE_TAG" --notes-file $notes @options
           if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
-          $assets = @(gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name')
-          if ($assets.Count -ne 1 -or $assets[0] -ne 'EchiZAP.exe') { throw 'Unexpected release asset' }
+          $release = gh release view $env:RELEASE_TAG --json isDraft,isPrerelease,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $null -eq $release -or $release.isDraft -or $release.isPrerelease -ne $preview) { throw 'Unexpected release channel' }
+          if ($release.assets.Count -ne 1 -or $release.assets[0].name -ne 'EchiZAP.exe') { throw 'Unexpected release asset' }
