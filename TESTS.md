@@ -4,7 +4,7 @@
 
 ## 2.8.3 · Windows preview
 
-**Итог.** В тестовом плеере четыре ролика воспроизводились в 1080p минимум 145 секунд каждый. У двух роликов подтверждена загрузка с другого видеосервера во время теста с отключением основного. Через Ethernet 115 из 187 подтверждённых видеоадресов зависли на TLS. Сбой воспроизведения у конкретного пользователя остаётся возможным. В Discord проверены запуск, шлюз и UDP Discovery. Живой канал и трансляция под аккаунтом не проверялись.
+**Итог.** В шести запусках четырёх роликов плеер показывал 1080p непрерывными отрезками от 138 до 163 секунд. При пяти отключениях основного узла кадры продолжали меняться. В четырёх случаях видео загружалось с других узлов, в одном мог помочь буфер. На опубликованном EXE через Ethernet ответили 73 из 187 видеоадресов. На 114 остался таймаут TLS. В Discord проверены запуск, шлюз и UDP Discovery. Обычная вкладка Яндекса без VPN, живой голосовой канал и просмотр трансляции остаются непроверенными.
 
 ### Candidate checks
 
@@ -48,6 +48,23 @@ The final regression repeated two clips with a 17-second primary outage. Frames 
 * Two self-controlled peers on Ethernet and the active VPN exchanged 19/20 synthetic discovery replies. In 24 seconds they received 1,440/1,440 packets in one direction and 1,382/1,440 in the other. The [local WebRTC test](Checks/VoiceMedia/README.md) passed bidirectional synthetic audio, video, loss, outage and resume checks. On the two real network paths 1080p video sometimes froze and a reduced bitrate also failed a decoded audio threshold. No microphone, Discord account, actual channel or stream was used. Error 2007 is still open.
 * Telegram passed 4/4 initial loopback replies, 16/16 repeated replies and 4/4 through a separately tested public reserve. Some individual routes failed. The test does not measure large-file throughput under a signed-in account.
 * Antigravity completed four certificate-verified TLS connections. The API roots returned HTTP 404 to HEAD. No login, regional eligibility or Gemini response was verified.
+
+### Проверка опубликованного EXE · published asset
+
+Список Flowseal охватил 171 из 171 проверенного адреса в диапазонах Google. Ни один из 16 проверенных видеоадресов вне этих диапазонов в него не вошёл. В первом проходе профиль 14 получил ответ HTTP 204 от 14 из 16 таких адресов. Поэтому в EchiZAP отдельный адрес видеокэша может попасть в правила после подтверждения имени и IP через защищённый DNS.
+
+The [Windows release job](https://github.com/kilerx4/EchiZAP/actions/runs/52000441559) published one EXE. The downloaded 2.8.3.0 file matched the SHA-256 in the [release notes and GitHub asset metadata](https://github.com/kilerx4/EchiZAP/releases/tag/v2.8.3). It passed 409 offline assertions and 24 driver test groups. Both [macOS CI jobs](https://github.com/kilerx4/EchiZAP/actions/runs/52000441418) also passed. No macOS release was published.
+
+| IPv4 group on this connection | Verified IPs | Covered by the Flowseal service list | HTTP 204 with profile 14 |
+| --- | ---: | ---: | ---: |
+| In the application's Google prefixes | 171 | 171 | 58 |
+| Verified media caches outside those prefixes | 16 | 0 | 14 |
+
+The columns come from separate checks with the same inventory counts. The list snapshot had SHA-256 `3CC04A2921AB490134C68B6609612F49CA7F69524AD3DDD4C144AFC6C3E6CA59`. This comparison measures coverage of that file alone. Other rules in the upstream project can match by hostname. The only output of the membership check was aggregate counts.
+
+On the downloaded file, all 187 TCP connections succeeded on profile 14. It returned 72 HTTP 204 responses. One of the 115 addresses retried with profile 28 returned HTTP 204. Profile 1 returned no additional HTTP responses. Across those three passes, 73/187 got an HTTP response and 114 did not complete TLS. The engine acknowledged each profile application in these passes on both builds. Adding an IP alone did not guarantee a completed handshake.
+
+Discord startup and gateway again passed 3/3 rounds. The published file delivered all 108 original UDP packets locally, with 107 profile acknowledgements. The acknowledgement count varied across runs. Local delivery alone cannot confirm a successful voice session. The repeated driver checks found the same 0/74, 0/24 and 8/96 control results.
 
 ### Repeating the Windows diagnostics
 
