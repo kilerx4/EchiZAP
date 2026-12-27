@@ -2,6 +2,56 @@
 
 [English setup](README.md) · [Инструкция на русском](README.ru.md) · [CI runs](https://github.com/kilerx4/EchiZAP/actions)
 
+## 2.8.4 · Windows
+
+**Результат.** С включённым Happ четыре ролика прошли пять проверок в 1080p. После двух передач по три крупных пакета программа проверила текущий профиль и два других. На том же видеосервере был подтверждён переход с профиля 14 на 6. Последующие 80 секунд прошли без пауз плеера. В Discord проверены API, загрузка клиента, шлюз, локальный обмен UDP и воспроизведение последовательностей RTC. Для оценки слышимости и просмотра стрима нужен живой канал.
+
+### YouTube playback on Ethernet with Happ connected
+
+The signed-out player ran in separate, disposable WebView2 profiles. Test sockets were bound to Ethernet. The test forwarder passed TLS through without decrypting the stream. It restricted the engine to the test process and reserved local ports. Four runs simulated the TCP path of an ordinary browser tab using the current discovery, scope, profile and counter code. The fifth used the optional relay path. The player was muted. No account data, signed links or existing Yandex tabs were used. HTTP/3 was disabled only in the fixture.
+
+Each run required measured 1080p frame callbacks, advancing video time and a confirmed pause and resume. A fault was injected only after playback resumed. The last column measures continuous playback **after the injected fault** or after resume for the pause-only case.
+
+| Run | Test | First 1080p frame | 1080p callbacks | HTTP 403 responses | Continuous after event |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A | Main media endpoint unavailable for 17 s | 8.19 s | 2,699 | 0 | 75.16 s |
+| B | Two interrupted media handshakes | 17.97 s | 2,707 | 6 | 72.23 s |
+| C | Normal pause and resume | 6.91 s | 3,263 | 6 | 94.03 s |
+| B, repeated | Two short TCP samples with 3 large packets each | 6.15 s | 2,905 | 0 | 80.02 s |
+| D | Relay stream closed after 12 KiB | 6.48 s | 2,595 | 0 | 70.39 s |
+
+* All five runs had zero unexpected player waits, seeks or frame gaps above the test threshold after qualification. Individual dropped frames still occurred. Some media requests returned HTTP 403 even in runs that played successfully.
+* In A, 4,626,515 bytes arrived from other endpoints during the outage. In the repeated B run, both short samples and the temporary profile's 32-packet burst were matched to the same test endpoint. The original profile also returned HTTP 204. That response alone would have stopped the old comparison. The browser could use other addresses or buffered data as well.
+* Simultaneous counters saw 12 large bursts on the direct interface and zero tunnel hits in 102 completed sample pairs. The browser simulation cannot establish native Yandex QUIC behavior, playback in an already open tab or success for every video.
+
+### Address checks
+
+All 96 probe connections in a separate three-address sweep received an engine acknowledgement. Profiles 14, 28, 6, 31 and 5 reached one server. The other two failed before HTTP on every profile. This is the reason for rotating alternatives instead of repeating a single fixed pair. Auto tries at most two alternatives per comparison. The 32-profile sweep is a separate manual diagnostic.
+
+The wider Ethernet audit examined 176 unique media IPv4 addresses. Profile 14 completed 61 HTTPS checks. Profile 28 completed one of the remaining 115. Profile 6 completed none of the last 114. The diagnostic deliberately returned exit code 2 for incomplete reachability. All 176 initial TCP connections succeeded and received engine acknowledgements. Three unresolved endpoints with current DNS answers still failed the remaining profile tests and an extended repeat of the primary. An unreachable media address can still delay a player until it retries elsewhere. The scope was never expanded to entire networks.
+
+Both live DNS inventory runs matched 0/74 control addresses including Avito and 0/24 DNS and release addresses. The initial filter matched 14/96 shared addresses on the first run and 8/88 on the final candidate. A matching web process and domain are still required before applying a web profile.
+
+### Discord
+
+* All three direct startup checks completed the full script download, API and gateway checks. Six STUN control messages returned valid replies, three per path. The default Windows route was distinct from the physical route.
+* On Windows, the loopback engine returned all 108 original discovery datagrams in 18 cases across nine UDP profiles and two port encodings. Offline fixtures replayed interrupted joins lasting 4.473 and 4.112 seconds, a 57 ms connection, a 6.023 second route failure and a 791 ms exit, using synthetic engine acknowledgements. All 300 offsets of the polling interval were tested against a 514 ms gap between attempts. Operating system delays can still cause late observations.
+* The separate [local WebRTC test](Checks/VoiceMedia/README.md) passed bidirectional Opus and 1920 × 1080 VP8 under injected packet loss and a three-second video outage. Both directions detected the expected test tone in all 300 samples during the loss phase. Video decoded 235 frames in the eight-second recovery period.
+* These tests cannot confirm a real Discord join, audible speech or screen sharing on a particular voice server. No user account was used to join a channel.
+
+### Regression and update checks
+
+The single Windows EXE passed 470 offline assertions and 24 driver test groups. The update fixture verified rollback, version and hash mismatch, pause preservation, relaunch and cleanup. The shared Mac .NET checks ran on Windows, with 68 passes. No new Mac package is published with this Windows release.
+
+The same synthetic hour of 1,302 events retained 1,015 events under the previous 128 KiB cap and all 1,302 under the new 1 MiB cap. The logger suite ran 25 times against each compiled assembly on Windows. It also checked a 9,306-event overload, priority retention, torn writes, invalid fields, persistent eviction counts and the 24-hour boundary. No user log archive is included.
+
+### How to check a real session
+
+1. Use Auto and check the VPN pause indicator. When paused, the normal app does not exercise the direct policies used by the isolated test.
+2. In an ordinary Yandex tab with detection enabled, play a 1080p video. Pause and resume, then switch to another video. Note the time and any visible buffering.
+3. Join the desired Discord channels and verify incoming audio and the stream independently. A public gateway check alone cannot determine either result.
+4. Save the support ZIP. In `events.csv`, match `MediaRecovery`, `MediaProbe`, `BrowserMedia` and `BrowserPackets` by nonzero field E within a single session. Read `VoiceAttempt` separately from discovery counters. Check the coverage and loss counters in `summary.txt` before drawing conclusions.
+
 ## 2.8.3 · Windows preview
 
 **Итог.** В шести запусках четырёх роликов плеер показывал 1080p непрерывными отрезками от 138 до 163 секунд. При пяти отключениях основного узла кадры продолжали меняться. В четырёх случаях видео загружалось с других узлов, в одном мог помочь буфер. На опубликованном EXE через Ethernet ответили 73 из 187 видеоадресов. На 114 остался таймаут TLS. В Discord проверены запуск, шлюз и UDP Discovery. Обычная вкладка Яндекса без VPN, живой голосовой канал и просмотр трансляции остаются непроверенными.

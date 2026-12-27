@@ -237,6 +237,28 @@ internal static class VideoEndpointTests {
             "a denied or rate-limited response stops the media recheck");
         check((await Try(new(-1,"timeout")))?.Profile==27&&asks==3,
             "only a confirmed backup for the exact media request can win");
+        async Task<MediaRecovery.Result?> Paired(Sample primary,bool confirmed=true,string denied=""){
+            asks=0;
+            return await MediaRecovery.Compare(13,id=>{
+                asks++;
+                Sample reply=id==13?primary:id==27?new(192):denied.Length!=0?new(-1,denied):new(350);
+                return Task.FromResult(new MediaRecovery.Result(id,reply,id!=13||confirmed));
+            },default,true);
+        }
+        check((await Paired(new(80)))?.Profile==27&&asks==3&&
+            await Paired(new(80),false)==null&&asks==1,"short browser pair challenges a good 204 only with confirmed primary");
+        check(await Paired(new(-1,"HTTP 403"))==null&&asks==1&&await Paired(new(-1,"HTTP 429"))==null&&asks==1&&
+            await Paired(new(70),true,"HTTP 429")==null,"explicit media denials and rate limiting halt trial selection");
+        using var mid=new CancellationTokenSource();
+        bool interrupted=false;
+        try{
+            await MediaRecovery.Compare(13,id=>{
+                if(id!=13)throw new Exception("probe after cancellation");
+                mid.Cancel();
+                return Task.FromResult(new MediaRecovery.Result(id,new(23),true));
+            },mid.Token,true);
+        }catch(OperationCanceledException){interrupted=true;}
+        check(interrupted,"a network change after the first reply cancels alternate media checks");
         using var cancelled=new CancellationTokenSource();
         cancelled.Cancel();bool cancelledEarly=false;
         try{await MediaRecovery.Compare(13,_=>throw new Exception("unexpected probe"),cancelled.Token);}

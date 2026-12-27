@@ -50,7 +50,8 @@ internal sealed partial class Voice{
         receipt>=discoveryStart.AddMilliseconds(-150)&&receipt<=routeFailed.AddMilliseconds(200)&&
         reported==selected+1;
     internal bool NoRoute=>!Live&&routeFailed!=default&&(now-routeFailed).TotalSeconds is >=0 and <12;
-    internal bool RetryRoute=>NoRoute&&routeFailed>switched&&(now-switched).TotalSeconds>=3;
+    internal bool RetryRoute=>NoRoute&&!activeStream&&!call.AutoBlocked&&!call.Conflict&&!call.Succeeded&&
+        routeFailed>switched&&(now-switched).TotalSeconds>=3;
     public bool Launching=>launching!=default&&now>=launching&&(now-launching).TotalMinutes<8;
     public bool LaunchStalled=>Launching&&(now-launching).TotalSeconds>18;
     public string Status=Ui.L("Вне звонка","No active call");
@@ -66,7 +67,7 @@ internal sealed partial class Voice{
 
     public void Switched(){switched=now;gateFail=default;wsErrors=0;highSince=default;}
     void ClearAudio(){
-        lastRx=lastAudio=stats=highSince=sendFailure=lastLoss=default;
+        lastRx=lastAudio=stats=highSince=sendFailure=lastLoss=transportAt=scoredAt=default;
         Rtt=tx=sendAtRx=failed=JitterBuffer=lossSeries=incoming=missing=0;
         Variation=Loss=0;
         counters.Clear();
@@ -122,6 +123,7 @@ internal sealed partial class Voice{
         expired=false;
         if(line.EndsWith("=> RTC_CONNECTING")){
             BeginDiscovery(call,t,stream);
+            call.Conflict=activeStream;
             discoveryStart=trying=call.Started;
             streamEpoch=t;streamFailed=default;
             ClearAudio();
@@ -129,16 +131,20 @@ internal sealed partial class Voice{
             routeFailed=default;
         }
         if(line.EndsWith("=> RTC_CONNECTED")){
-            call.End(t);
+            call.End(t);RetireSocket();
             call.ForgetFailures();
             ClearAudio();
             routeFailed=trying=default;Live=true;connected=lastRx=t;
         }else if(line.EndsWith("=> DISCONNECTED")||line.EndsWith("=> RTC_DISCONNECTED")){
-            call.End(t);
+            if(!Live&&trying==call.Started&&call.Started!=default&&call.Finished==default&&
+               (line.EndsWith("RTC_CONNECTING => RTC_DISCONNECTED")||line.EndsWith("RTC_CONNECTING => DISCONNECTED"))){
+                call.Interrupted=true;
+            }
+            call.End(t);RetireSocket();
             streamEpoch=t;streamFailed=default;
             ended=t;Live=false;trying=default;stats=default;
         }else if(line.EndsWith("=> NO_ROUTE")){
-            call.End(t);
+            call.End(t);RetireSocket();
             routeFailed=ended=t;Live=false;trying=stats=default;
         }else if(trying==default)trying=t;
     }
@@ -150,15 +156,21 @@ internal sealed partial class Voice{
     void ConsumeStream(string line,DateTime t){
         if(!streamState.Accept(line,t))return;
         if(line.EndsWith("=> RTC_CONNECTING")){
+            activeStream=true;
             BeginDiscovery(stream,t,call);
             streamFailed=default;
         }else if(line.EndsWith("RTC_CONNECTING => NO_ROUTE")){
+            activeStream=false;
             stream.End(t);
             if(stream.Started!=default&&stream.Started>=streamEpoch)streamFailed=t;
         }else if(line.EndsWith("=> RTC_CONNECTED")){
+            activeStream=true;
             stream.End(t);
             streamFailed=default;
-        }else if(line.EndsWith("=> RTC_DISCONNECTED")||line.EndsWith("=> DISCONNECTED"))stream.End(t);
+        }else if(line.EndsWith("=> RTC_DISCONNECTED")||line.EndsWith("=> DISCONNECTED")){
+            activeStream=false;
+            stream.End(t);
+        }
     }
     internal bool StreamFailure=>Live&&streamFailed!=default&&(now-streamFailed).TotalSeconds is >=0 and <12;
     public void ConsumeRtc(string line,DateTime t){
@@ -179,15 +191,23 @@ internal sealed partial class Voice{
                 // Native finish lines carry no connection identity. After two
                 // simultaneous attempts a finish cannot be tied to the latest
                 // socket, even if its timestamp follows the second start.
-                if(previous!=default&&(t-previous).TotalSeconds<=10)
+                // A completed RTC transition can lack a native finish. Its socket is
+                // retired only after the two dispatch grace periods have passed.
+                bool retired=previous==retiredSocket&&(t-retiredAt).TotalMilliseconds>EarlyMs+LateMs;
+                if(previous!=default&&!retired&&(t-previous).TotalSeconds<=10)
                     nativeOverlapUntil=t.AddSeconds(10);
-                nativeAttempt=t;echoes=0;
+                call.OpenSocket(t,t<nativeOverlapUntil);
+                nativeAttempt=t;echoes=0;lastEcho=default;
                 Discovery?.Invoke(ep,t);
             }
         }else if(nativeAttempt!=default&&line.Contains("udp_socket.cpp:")&&t>=nativeAttempt){
-            if(line.Contains("Sending echo"))echoes++;
+            if(line.Contains("Sending echo")&&(t-lastEcho).TotalMilliseconds>=350){
+                lastEcho=t;echoes++;
+                call.Echo(nativeAttempt,t);
+            }
             bool success=line.Contains("ConnectionAttemptFinished: succeeded");
             if(success||line.Contains("ConnectionAttemptFinished: failed")){
+                if(success&&call.Socket==nativeAttempt)call.Succeeded=true;
                 if(t>=nativeOverlapUntil&&(t-nativeAttempt).TotalSeconds<=10)DiscoveryResult?.Invoke(success,echoes,t);
                 nativeAttempt=default;
             }else if(line.Contains("Disconnect"))nativeAttempt=default;
@@ -224,7 +244,7 @@ internal sealed partial class Voice{
             var m=Regex.Match(line,@"rtt: (\d+)");if(m.Success){
                 int ms=int.Parse(m.Groups[1].Value);
                 if(Rtt>0)Variation=.7*Variation+.3*Math.Abs(ms-Rtt);
-                Rtt=ms;
+                Rtt=ms;transportAt=t;
                 if(incoming+missing>0){
                     Loss=100d*missing/(incoming+missing);
                     lossSeries=Loss>=8&&incoming+missing>=30?lossSeries+1:0;
@@ -260,11 +280,11 @@ internal sealed partial class Voice{
         if(StreamFailure&&!NoRoute)Status=Ui.L("Трансляция · нет маршрута RTC","Stream · no RTC route");
         if(Live&&fresh&&Rtt>0)Status+="  /  "+Rtt+Ui.L(" мс"," ms");
     }
-    public void Read(){
+    public bool Read(){
         var at=DateTime.Now;
         if(!Process.GetProcessesByName("Discord").AnyAndDispose()){
             ResetDiscovery(at);
-            Status=Ui.L("Discord закрыт","Discord is closed");return;
+            Status=Ui.L("Discord закрыт","Discord is closed");return true;
         }
         try{
             // Both logs contain RTC events with slightly different timestamps.
@@ -280,6 +300,7 @@ internal sealed partial class Voice{
                 else ConsumeMain(e.Line,e.At);
             }
             Inspect(at);
-        }catch{Status=Ui.L("Голос · журнал недоступен","Voice · log unavailable");Issue=VoiceBad=CanSwitch=Silent=false;}
+            return true;
+        }catch{Status=Ui.L("Голос · журнал недоступен","Voice · log unavailable");Issue=VoiceBad=CanSwitch=Silent=false;return false;}
     }
 }

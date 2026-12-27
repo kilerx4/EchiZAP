@@ -415,7 +415,8 @@ internal sealed class VideoEndpoints {
 internal sealed class MediaChoice {
     internal const int Bootstrap=13;
     internal const int Limit=12;
-    internal sealed record Route(VideoNode Node,int Id,long Until,bool Transferred=false);
+    internal sealed record Route(VideoNode Node,int Id,long Until,bool Transferred=false,int Trial=0);
+    internal const int TrialSeconds=25;
     readonly Dictionary<VideoNode,Route> routes=new();
     readonly HashSet<VideoNode> restricted=new();
     internal bool BrowserOnly(VideoNode node)=>restricted.Contains(node);
@@ -454,8 +455,8 @@ internal sealed class MediaChoice {
     void Remember(Route route,long now){
         foreach(var expired in routes.Where(x=>x.Value.Until<=now).Select(x=>x.Key).ToArray())routes.Remove(expired);
         if(!routes.ContainsKey(route.Node)&&routes.Count>=Limit){
-            var evict=routes.Values.OrderBy(r=>r.Transferred).ThenBy(r=>r.Until).First();
-            if(evict.Transferred&&!route.Transferred)return;
+            var evict=routes.Values.OrderBy(r=>r.Transferred).ThenBy(r=>r.Trial>0).ThenBy(r=>r.Until).First();
+            if(!route.Transferred&&(evict.Transferred||evict.Trial>0&&route.Trial==0))return;
             routes.Remove(evict.Node);
         }
         routes[route.Node]=route;
@@ -470,18 +471,30 @@ internal sealed class MediaChoice {
     }
     internal void Reset(){routes.Clear();quic.Clear();quietUdp.Clear();restricted.Clear();current=null;}
     internal void Focus(VideoNode? node)=>current=node;
-    internal bool CanRecheck(VideoNode node,int id,long now){
+    internal bool CanRecheck(VideoNode node,int id,long now,bool repeatedShort=false){
         if(quic.GetValueOrDefault(node)>now)return false;
-        if(routes.TryGetValue(node,out var r)&&r.Until>now)return !r.Transferred&&r.Id==id;
+        if(routes.TryGetValue(node,out var r)&&r.Until>now)
+            return r.Id==id&&r.Trial==0&&(!r.Transferred||repeatedShort&&r.Until-now<=80);
         return id==Bootstrap;
     }
+    // A matched pair of short samples can challenge an old transfer pin.
+    // The alternate is short-lived until real browser data confirms it.
+    // Expiration is enforced in Lua too, even when the UI is busy.
+    internal bool TryTrial(VideoNode node,int from,MediaRecovery.Result result,int ticket,long now){
+        if(ticket<=0||from==result.Profile||result.Profile is <0 or >31||!result.Confirmed||
+            result.Reply.Ms is <0 or >2500||!CanRecheck(node,from,now,true))return false;
+        Remember(new(node,result.Profile,now+TrialSeconds,Trial:ticket),now);
+        return Trial(node,result.Profile,now)==ticket;
+    }
+    internal int Trial(VideoNode? node,int id,long now)=>
+        node!=null&&Find(node,now)==id?routes[node].Trial:0;
     internal int? Selected=>Find(current,Ranking.Now);
     internal int? Find(VideoNode? node,long now)=>
         node!=null&&quic.GetValueOrDefault(node)<=now&&routes.TryGetValue(node,out var choice)&&choice.Until>now?choice.Id:null;
     internal IEnumerable<Route> Valid(long now)=>routes.Values.Where(x=>x.Until>now).OrderByDescending(x=>x.Until);
     internal bool Record(VideoNode? node,int id,Report report,long now){
         if(node==null||quic.GetValueOrDefault(node)>now||id is <0 or >31||!report.MediaChecked||!report.Verified||report.RateLimited)return false;
-        if(routes.TryGetValue(node,out var actual)&&actual.Transferred&&actual.Until>now)return false;
+        if(routes.TryGetValue(node,out var actual)&&(actual.Transferred||actual.Trial>0)&&actual.Until>now)return false;
         if(!report.Data.Ok){
             return Find(node,now)==id&&routes.Remove(node);
         }

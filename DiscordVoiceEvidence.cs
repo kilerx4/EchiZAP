@@ -8,7 +8,7 @@ namespace EchiZAP;
 internal sealed partial class Voice {
     readonly record struct Receipt(DateTime At,int Primary,int Actual);
     readonly Queue<Receipt> receipts=new();
-    sealed class DiscoveryWindow {
+    sealed partial class DiscoveryWindow {
         internal DateTime Started,Finished;
         internal bool Ambiguous,StrictStart,StrictEnd;
         internal int Tried,Rejected;
@@ -38,6 +38,7 @@ internal sealed partial class Voice {
         }
         internal void Clear(){
             Started=Finished=default;Ambiguous=StrictStart=StrictEnd=false;Tried=0;Last=null;currentEndpoint=null;
+            ClearAttempt();
         }
     }
     readonly DiscoveryWindow call=new(),stream=new();
@@ -60,6 +61,8 @@ internal sealed partial class Voice {
         connected=ended=trying=switched=unconfirmed=launching=gateFail=default;
         Live=Issue=VoiceBad=CanSwitch=Stall=Silent=expired=false;
         echoes=wsErrors=0;
+        activeStream=false;
+        retiredSocket=retiredAt=lastEcho=default;
         ClearAudio();
         Status=Ui.L("Вне звонка","No active call");
     }
@@ -103,6 +106,7 @@ internal sealed partial class Voice {
         var upper=window.StrictEnd?window.Finished:window.Finished.AddMilliseconds(LateMs);
         window.Last=null;
         window.Tried=0;
+        window.ClearMatches();
         lock(receipts){
             foreach(var r in receipts){
                 if(r.At<lower||r.At>upper)continue;
@@ -112,12 +116,13 @@ internal sealed partial class Voice {
                     return false;
                 }
                 window.Tried|=1<<(r.Actual-1);
+                window.Match(r);
                 if(window.Last==null||r.At>=window.Last.Value.At)window.Last=r;
             }
         }
         return window.Last!=null;
     }
-    bool ConfirmedCall=>Live&&!call.Ambiguous&&call.Finished!=default&&(connected-call.Finished).TotalMilliseconds is >=0 and <=100;
+    bool ConfirmedCall=>Live&&!call.Ambiguous&&!call.Conflict&&call.Finished!=default&&(connected-call.Finished).TotalMilliseconds is >=0 and <=100;
     internal int? ConnectedProfile=>ConfirmedCall?call.Last?.Actual-1:null;
     internal int? ConnectedBase=>ConfirmedCall?call.Last?.Primary-1:null;
     internal int FailedMask=>call.Rejected;

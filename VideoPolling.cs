@@ -49,6 +49,7 @@ public partial class Shell {
         bool moved=TargetChanged(snapshot);
         bool pruned=mediaChoice.Prune(Keep);
         signals.Prune(Keep);
+        rechecks.Prune(Keep);
         mediaChoice.Restrict(snapshot.BrowserPairs);
         mediaChoice.Focus(snapshot.Target);
         videoScope=snapshot.Scope;yandexOnly=snapshot.YandexOnly;

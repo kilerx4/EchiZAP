@@ -8,15 +8,19 @@ EchiZAP checks Discord, YouTube and Telegram Desktop independently and picks a c
 
 | Platform | Download | What it handles |
 | --- | --- | --- |
-| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.1/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
+| Windows 10 or 11 x64 | [EchiZAP.exe](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.4/EchiZAP.exe) | Zapret2, Discord voice profiles, YouTube, local Telegram relay, experimental Antigravity launcher |
 | macOS 13+ on Apple Silicon | [Mac preview · arm64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Local HTTPS relay for launched apps and Telegram Desktop |
 | macOS 13+ on Intel | [Mac preview · x64](https://github.com/kilerx4/EchiZAP/releases/tag/mac-v2.6.0) | Same features as the Apple Silicon build |
 
-## Windows 2.8.3 preview
+## Windows 2.8.4
 
-[Download the Windows x64 EXE](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.3/EchiZAP.exe) · [Release notes](releases/v2.8.3.md) · [Test results](TESTS.md)
+[Download the Windows x64 EXE](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.4/EchiZAP.exe) · [Release notes](releases/v2.8.4.md) · [Test results](TESTS.md)
 
-The stable update channel stays on 2.8.1. To try the preview, quit the previous version from the tray and launch the downloaded EXE. Your avatar and preferences are stored separately.
+This release is available through the Windows updater. Use the update button at the bottom of the window and confirm installation. Your preferences and photo are stored separately.
+
+* **YouTube** compares alternatives after two separate TCP connections to the same media server each receive only 0–3 large packets. Pausing an existing video alone does nothing. New progress cancels the comparison. A trial lasts 25 seconds and applies only to new connections to the same name and IP. A data burst confirms the route.
+* **Discord** checks repeated UDP discovery requests during channel changes. If a join ends after three distinct requests and the engine confirms different retries with no observed response, Auto can prepare a different profile for the next join. Cancelling leaves the score unchanged. A quick exit or a stream failure alone cannot trigger the switch.
+* **Diagnostics** show join attempts, route failures, individual media probes and transfers on temporary profiles. The summary distinguishes evicted, damaged and unwritten records.
 
 ### If video stops when YouTube changes servers
 
@@ -26,7 +30,7 @@ The stable update channel stays on 2.8.1. To try the preview, quit the previous 
 
 Yandex Browser sometimes picks a media server missing from both caches. EchiZAP can read the server name (SNI) at the start of a new TLS connection over IPv4 TCP. It checks the Yandex executable path, process, physical interface, addresses and ports. Other Google service names may be visible during this check. EchiZAP discards them. It keeps a short list of YouTube media names and addresses in memory for up to 90 seconds after the last observation. Names stay out of settings and diagnostics. The option requires no extension or changes to your browser profile, system proxy or DNS.
 
-The first connection can time out. After validating the name, EchiZAP prepares a rule for the next attempt. Auto can run small HTTPS checks against that same server. Reduce background check traffic turns these extra checks off. Encrypted names, QUIC-only traffic and existing sessions can escape detection. **Data received** reports a burst of packets. Only the player can confirm that frames advanced.
+The first connection can time out. After validating the name, EchiZAP prepares a rule for the next attempt. Auto can run small HTTPS checks against that same server. Reducing background traffic disables warm-ups and limits recovery to one check every two minutes. Encrypted names, QUIC-only traffic and existing sessions can escape detection. **Data received** reports a burst of packets. Only the player can confirm that frames advanced.
 
 ### Other changes
 
@@ -35,7 +39,7 @@ The first connection can time out. After validating the name, EchiZAP prepares a
 * **Telegram** starts alternative media connections sooner and checks the first response. A slow media data center no longer changes the preference for unrelated chat connections.
 * **Antigravity** offers experimental SmartDNS for one Windows launch. It is off by default. Account and regional restrictions still apply. [Launch instructions](#antigravity-for-windows)
 
-## 2.8.1 · Windows · released
+## Changes in Windows 2.8.1
 
 In **Auto**, EchiZAP handles YouTube media servers separately from page requests in regular tabs. The initial media profile is 28. Reopen the video after starting EchiZAP. If playback stays at 0:00, try **Play link** in a separate Yandex Browser window. Some videos disallow embedding.
 
@@ -81,7 +85,7 @@ EchiZAP keeps a cropped 384 × 384 PNG locally. It does not keep the original fi
 
 Off by default. Exit Antigravity completely. In EchiZAP, open **Settings → Launch Antigravity**. This starts one session of the standard per-user installation (`%LocalAppData%\Programs\Antigravity`). Keep EchiZAP running. When finished, quit Antigravity or click **Stop proxy** and restart Antigravity normally. Pausing, updating or exiting EchiZAP also ends the relay.
 
-**2.8.3 test build.** For the optional route, select **SmartDNS for Antigravity and Gemini APIs** and click **Launch Antigravity** in the same dialog. The selection applies to this session only. The app checks a [short list of exact API names](AntigravityRoutes.cs) using Pereval and MagicDNS from the [upstream network configuration](https://github.com/vezlin1/antigravity-bypass-russia/blob/1da2cbc8ecaaa18e2fabc49f15ed1e0081270c31/src/net/config.rs). These third parties can see your IP and API hostnames. The relay verifies the server certificate before handing off an encrypted connection. Google sign-in uses the normal direct relay path. The app leaves Windows DNS, NRPT, hosts and the editor installation intact.
+For the optional route, select **SmartDNS for Antigravity and Gemini APIs** and click **Launch Antigravity** in the same dialog. The selection applies to this session only. The app checks a [short list of exact API names](AntigravityRoutes.cs) using Pereval and MagicDNS from the [upstream network configuration](https://github.com/vezlin1/antigravity-bypass-russia/blob/1da2cbc8ecaaa18e2fabc49f15ed1e0081270c31/src/net/config.rs). These third parties can see your IP and API hostnames. The relay verifies the server certificate before handing off an encrypted connection. Google sign-in uses the normal direct relay path. The app leaves Windows DNS, NRPT, hosts and the editor installation intact.
 
 Only the launched app receives the proxy settings. The local relay accepts HTTPS CONNECT from the installed app and its language server for [listed names](Antigravity.cs). Other destinations requested through the relay may fail. Connections through it use Ethernet or Wi-Fi directly, **outside your VPN**. Google can see your ISP address. A separate sign-in browser or components that ignore proxy settings may use a different route. System settings stay unchanged.
 
@@ -109,7 +113,7 @@ The downloader trusts GitHub over HTTPS and the maintainers of this repository. 
 
 Starting with 2.4.0, **Settings → Secure DNS for EchiZAP only** is on by default. It covers app probes, YouTube address discovery, Telegram proxy names, the public feed and GitHub update requests. The browser and Telegram Desktop keep their own DNS settings.
 
-EchiZAP sends three example.com queries per provider over HTTPS through the physical adapter. Version 2.8.3 compares [Cloudflare](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/) and [Quad9](https://docs.quad9.net/services/). It starts as soon as one answers, updates latency estimates on live requests and repeats the comparison on demand after five minutes. Settings show the current choice. The selected provider receives the queried name. Answers stay in memory for up to their TTL or two minutes, whichever is shorter.
+EchiZAP sends three example.com queries per provider over HTTPS through the physical adapter. The Windows version compares [Cloudflare](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/) and [Quad9](https://docs.quad9.net/services/). It starts as soon as one answers, updates latency estimates on live requests and repeats the comparison on demand after five minutes. Settings show the current choice. The selected provider receives the queried name. Answers stay in memory for up to their TTL or two minutes, whichever is shorter.
 
 When Secure DNS is enabled, EchiZAP reads only Googlevideo server names from the default Yandex Browser network cache if that file was updated in the last two hours. It does not use history, cookies or watch URLs. The driver may see the initial handshake on a shared IP. The YouTube strategy requires a matching domain.
 
@@ -117,7 +121,7 @@ Failed requests retry with other encrypted resolvers. If none are available, new
 
 ### Which traffic is handled?
 
-The Windows preview keeps up to **640 exact YouTube IPs**. It checks 17 site names about once a minute and reads current YouTube DNS entries about every four seconds. With encrypted DNS on, it works through up to 512 media names in the Yandex cache in batches. Two distinct names and addresses in a group can trigger lookups of additional names from the same group. Every candidate needs its own DNS answer. An ISP cache outside Google needs agreement between Cloudflare and Quad9 for a browser hint, or between Windows and EchiZAP DNS for a current Windows cache entry. Disabling Secure DNS disables the ISP exception.
+Windows keeps up to **640 exact YouTube IPs**. It checks 17 site names about once a minute and reads current YouTube DNS entries about every four seconds. With encrypted DNS on, it works through up to 512 media names in the Yandex cache in batches. Two distinct names and addresses in a group can trigger lookups of additional names from the same group. Every candidate needs its own DNS answer. An ISP cache outside Google needs agreement between Cloudflare and Quad9 for a browser hint, or between Windows and EchiZAP DNS for a current Windows cache entry. Disabling Secure DNS disables the ISP exception.
 
 You may see several winws2 processes. EchiZAP uses groups of up to 160 IPs to stay within the driver’s filter size limit. Addresses learned through the optional Yandex check use a separate TCP rule with a process and connection check. A YouTube refresh leaves an unchanged Discord and Telegram worker running. No ISP subnets or general-purpose IP lists are imported. If no addresses are available, YouTube processing waits for discovery.
 
@@ -125,7 +129,9 @@ For Discord, EchiZAP checks the two encrypted DNS providers for up to 24 extra H
 
 The Windows driver first checks the selected Ethernet or Wi-Fi interface, enabled services’ networks, direction, ports and packet types. Other interfaces, including a separate Happ tunnel, are excluded. If the physical adapter disappears, filtering stops. The active filter excludes incoming downloads, ordinary ACKs, DNS ports, standard encrypted TLS record headers and generic STUN. Discord voice setup uses a separate discovery signature. Switching a service off removes its network and engine rules. Changing a strategy keeps the engine running.
 
-In 2.8.3 a separate read-only counter can watch a confirmed browser connection for up to 5.2 seconds. It matches the physical adapter, local and remote addresses, ports and transport, then counts up to 32 incoming packets with at least 1 KiB of payload. The counter reads one byte of the IP header. Reports contain counts and profile numbers. They omit hostnames, addresses, video links and packet contents.
+On Windows a separate read-only counter can watch a confirmed browser connection for up to 5.2 seconds. It matches the physical adapter, local and remote addresses, ports and transport, then counts up to 32 incoming packets with at least 1 KiB of payload. The counter reads one byte of the IP header. Reports contain counts and profile numbers. They omit hostnames, addresses, video links and packet contents.
+
+Rechecks require distinct ports and the same profile within 20 seconds. A burst protects the route for 10 seconds. After a short pair, EchiZAP waits another 1.3 seconds for progress before testing the current profile and up to two alternatives. Repeated problems advance to the next pair. Auto allows one comparison per destination and up to four total per 45 seconds. A small HTTPS 204 response alone cannot establish playback.
 
 The Windows browser uses its normal profile. There is no system PAC, DNS override, hosts edit or global proxy. A shared IP can serve both YouTube and other Google sites. The driver may see connection setup and outgoing segments without their own TLS header. The engine requires an allowed process and a matching domain before it applies a web strategy. A missing or unrelated name passes unchanged. The lists are [Discord](Engine/hosts.txt), [YouTube](Engine/youtube.txt) and [Telegram web](Engine/tgweb.txt). The native Telegram rule also requires Telegram.exe, a [Telegram address](Engine/telegram.txt) and a matching transport. The local Telegram relay handles Telegram traffic only.
 
@@ -167,6 +173,8 @@ Failed nodes leave rotation. A success resets the failure counter. Removal requi
 3. Send **avgrain** the **EchiZAP-logs-…zip** file on your desktop and describe the time, the service and what went wrong.
 
 The ZIP contains a summary and a CSV of up to 24 hours of UTC events. The export accepts predefined event codes, timestamps and numeric measurements. It excludes message content, audio, IP addresses, account names, proxy links and secrets. Nothing is uploaded automatically. Background logging is enabled by default. Turning it off stops new events. Older records can remain until rotation. Share only the exported ZIP.
+
+Windows 2.8.4 keeps up to 1 MiB per UTC hour. A rolling day can span 25 hourly files including the two partial hours. Frequent background samples are evicted first under pressure. Records lost in earlier versions cannot be recovered.
 
 ## Storage and removal
 

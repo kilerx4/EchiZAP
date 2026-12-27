@@ -77,8 +77,8 @@ internal static class VideoRoutingTests {
         signals.Clear();
         check(!signals.Add(edge,54001,false,0,5000,14)&&!signals.Add(edge,54001,false,0,5300,14)&&
             !signals.Add(edge,54002,true,0,5400,14)&&!signals.Add(edge,54002,false,-1,5500,14)&&
-            !signals.Add(sameIp,54002,false,0,5600,14)&&!signals.Add(edge,54002,false,3,5650,14)&&signals.Status(edge,5700)==0,
-            "an unknown count, small reply or repeated socket does not imply a failed video");
+            !signals.Add(sameIp,54002,false,0,5600,14)&&signals.Status(edge,5700)==0,
+            "an unknown count, empty QUIC or repeated socket does not imply a failed video");
         check(signals.Add(edge,54002,false,0,5800,14)&&signals.Status(edge,5900)==-2&&signals.Status(sameIp,5900)==0,
             "only separate empty TCP samples for the same host and server request another check");
         signals.Add(edge,54003,true,BrowserTraffic.Threshold,6100,14);
@@ -86,5 +86,92 @@ internal static class VideoRoutingTests {
             "browser data status is scoped by endpoint and expires");
         signals.Clear();
         check(signals.Status(edge,6200)==0,"network reset clears active browser samples");
+        // Replay the relative timing of the observed 3+3 and 0+3 sequences.
+        signals.Add(edge,54000,false,32,1000,14);
+        check(!signals.Add(edge,54001,false,3,15540,14)&&signals.Add(edge,54002,false,3,16283,14)&&
+            signals.Pending(edge,14,signals.Ticket(edge),16300)&&!signals.Pending(edge,28,signals.Ticket(edge),16300),
+            "two distinct short TCP samples after a burst can challenge the same profile");
+        int old=signals.Ticket(edge);
+        signals.Clear();
+        signals.Add(edge,54000,false,32,1000,14);
+        check(!signals.Add(edge,54001,false,0,11582,14)&&signals.Add(edge,54002,false,3,12359,14)&&
+            !signals.Pending(edge,14,old,12400),"0 plus 3 rechecks without reviving an earlier network's comparison");
+        int fresh=signals.Ticket(edge);
+        signals.Add(edge,54003,false,32,13347,14);
+        check(!signals.Pending(edge,14,fresh,13659)&&signals.Status(edge,13659)==2&&
+            !signals.Add(edge,54004,false,0,14100,14)&&!signals.Add(edge,54005,false,3,14101,14),
+            "data resuming 988 ms after a short pair cancels recovery and protects the buffer");
+        signals.Clear();
+        check(!signals.Add(edge,54001,false,0,500,14)&&!signals.Add(edge,54001,false,0,20300,14)&&
+            !signals.Add(edge,54002,false,3,20500,14)&&!signals.Add(edge,54003,false,4,20700,14)&&
+            !signals.Add(edge,54004,false,0,21000,14)&&!signals.Add(edge,54005,true,3,21100,14)&&
+            !signals.Add(edge,0,false,3,21200,14)&&signals.Status(edge,150000)==0,
+            "replayed socket, elapsed pause, progress, QUIC or an invalid port cannot create a pair");
+        signals.Clear();
+        signals.Add(edge,54001,false,3,20000,14);
+        signals.Add(edge,54002,false,3,21000,14);
+        int turn=signals.Ticket(edge);
+        signals.Advance(edge,turn+1);
+        check(signals.Offset(edge)==0,"a stale comparison cannot rotate another node's candidate list");
+        signals.Advance(edge,turn);
+        check(signals.Offset(edge)==2&&signals.Offset(sameIp)==0&&
+            MediaRecovery.Alternatives(13,0).SequenceEqual([27,5])&&
+            MediaRecovery.Alternatives(13,2).SequenceEqual([30,4]),
+            "repeated short samples rotate distinct backups on the same host, IP and profile");
+        signals.Add(edge,54003,false,32,22000,14);
+        check(signals.Offset(edge)==0,"actual data clears the retry history");
+        bool complete=true;
+        for(int id=0;id<32;id++){
+            var seen=Enumerable.Range(0,16).SelectMany(i=>MediaRecovery.Alternatives(id,i*2)).ToArray();
+            complete&=seen.Length==32&&seen.Take(31).Distinct().Count()==31&&seen.All(n=>n>=0&&n<=31&&n!=id);
+        }
+        check(complete,"all 32 primaries can check every other strategy without a repeat in the first 31 alternatives");
+        bool pairs=true;
+        for(int a=0;a<32;a++)for(int b=0;b<32;b++){
+            signals.Clear();
+            pairs&=!signals.Add(edge,54000,false,a,40000,14)&&
+                signals.Add(edge,54001,false,b,40900,14)==(a<=3&&b<=3);
+        }
+        check(pairs,"1024 short/partial packet count combinations");
+        signals.Clear();
+        signals.Add(edge,54001,false,1,1200,14);
+        signals.Add(edge,54002,false,2,1300,14);
+        int stale=signals.Ticket(edge);
+        signals.Prune(n=>n==sameIp);
+        check(stale>0&&!signals.Pending(edge,14,stale,1400),"scope pruning cancels an outstanding check");
+        choice.Reset();
+        choice.TcpWorks(edge,13,now);
+        MediaRecovery.Result alt=new(27,new(240),true);
+        check(!choice.TryTrial(edge,13,alt,1,now+9)&&!choice.TryTrial(edge,27,alt,1,now+10)&&
+            !choice.TryTrial(edge,13,alt with{Confirmed=false},1,now+10)&&
+            !choice.TryTrial(edge,13,alt with{Reply=new(-1)},1,now+10)&&
+            !choice.TryTrial(edge,13,alt with{Reply=new(2501)},1,now+10)&&
+            !choice.TryTrial(edge,13,alt,0,now+10)&&choice.TryTrial(edge,13,alt,5,now+10),
+            "a temporary trial needs repeated evidence and a confirmed alternate outside the data grace window");
+        check(choice.Trial(edge,27,now+11)==5&&choice.Trial(edge,13,now+11)==0&&
+            choice.Trial(sameIp,27,now+11)==0&&choice.Trial(second,27,now+11)==0&&
+            !choice.Record(edge,13,good,now+12)&&!choice.CanRecheck(edge,27,now+15,true)&&
+            choice.Find(edge,now+34)==27&&choice.Find(edge,now+35)==null&&choice.Rules(now+35)=="",
+            "limited trial does not spread, stick, or get overwritten by concurrent 204 probes");
+        check(choice.TcpWorks(edge,27,now+12)&&choice.Trial(edge,27,now+13)==0&&choice.Find(edge,now+80)==27,
+            "only a real browser burst promotes a temporary profile");
+        choice.QuicWorks(edge,now+15);
+        check(!choice.TryTrial(edge,13,alt,6,now+16)&&choice.Find(edge,now+16)==null,
+            "a live QUIC route cannot be challenged by TCP retries");
+        var budget=new MediaBudget();
+        var extra=VideoNode.Verify("rr7---sn-abcd.googlevideo.com",ip,[ip])!;
+        var last=VideoNode.Verify("rr8---sn-abcd.googlevideo.com",ip,[ip])!;
+        check(budget.Start(edge,1000,false)&&!budget.Start(edge,1001,false)&&budget.Start(sameIp,1001,false)&&
+            !budget.Start(second,1002,false),"at most two independent rechecks can overlap even on a shared IP");
+        budget.End(edge);budget.End(sameIp);
+        check(!budget.Start(edge,1500,false)&&budget.Start(second,1500,false)&&budget.Start(extra,1500,false),
+            "a failed node cannot consume the next server's recovery slot");
+        budget.End(second);budget.End(extra);
+        budget.Prune(_=>false);
+        check(!budget.Start(last,1600,false)&&budget.Start(edge,46000,false),
+            "expired destinations leave no identifiers and cannot reset the total recovery budget");
+        budget=new();
+        check(budget.Start(edge,1000,true)&&!budget.Start(second,2000,true)&&!budget.Start(sameIp,120999,true)&&
+            budget.Start(sameIp,121000,true),"quiet mode retains the two-minute budget");
     }
 }

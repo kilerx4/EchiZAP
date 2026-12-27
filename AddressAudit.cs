@@ -42,7 +42,8 @@ internal static class AddressAudit {
             using var engine=new EngineGroup();
             await engine.Switch(rules);
             var remaining=nodes;
-            foreach(int id in new[]{13,27,0}){
+            int[] initial=[MediaChoice.Bootstrap,..MediaRecovery.Alternatives(MediaChoice.Bootstrap,0)];
+            foreach(int id in initial){
                 if(remaining.Length==0)break;
                 int ok=0,unseen=0,noReply=0,http=0,tcp=0,tls=0,providerOk=0;
                 var retry=new System.Collections.Generic.List<VideoNode>();
@@ -96,10 +97,10 @@ internal static class AddressAudit {
             var stillCurrent=await Task.WhenAll(sample.Select(async n=>
                 (await SecureDns.VideoAnswer(n.Host,token)).Ips.Contains(n.Address)));
             sample=sample.Where((n,i)=>stillCurrent[i]).ToArray();
-            foreach(int id in new[]{13}.Concat(Enumerable.Range(0,32).Except(new[]{13,27,0}))){
+            foreach(int id in new[]{MediaChoice.Bootstrap}.Concat(Enumerable.Range(0,32).Except(initial))){
                 if(sample.Length==0)break;
                 if(!engine.Alive||!wire.SameLink(Wire.Detect()))throw new IOException();
-                var results=await Task.WhenAll(sample.Select(n=>MediaRecovery.Probe(wire,n,id,token,id==13?5000:1700)));
+                var results=await Task.WhenAll(sample.Select(n=>MediaRecovery.Probe(wire,n,id,token,id==MediaChoice.Bootstrap?5000:1700)));
                 if(results.Any(r=>r.Reply.Error=="HTTP 429")){
                     output.WriteLine("RATE LIMITED - stopped");Environment.ExitCode=2;return;
                 }

@@ -109,9 +109,11 @@ public partial class Shell:Window{
                 Dispatcher.BeginInvoke(new Action(()=>{
                     if(epoch!=generation||source!=endpoints||!running||VpnHold||shutting||cards[1].Rule.Effective<0)return;
                     source.Observe(host,address);
-                    if(port>0)SampleTraffic(profile,udp,host,address,port);
+                    var node=udp?null:source.Verified(host,address);
+                    int trial=mediaChoice.Trial(node,profile-1,Ranking.Now);
+                    Log.Add(ActionKind.BrowserMedia,Area.YouTube,Outcome.Unverified,profile,udp?1:0,udp&&port==0?1:0,e:trial);
+                    if(port>0)SampleTraffic(profile,udp,host,address,port,trial);
                 }));
-            Log.Add(ActionKind.BrowserMedia,Area.YouTube,Outcome.Unverified,profile,udp?1:0);
         };
         if(!preview)engine.VoiceDiscovery+=(primary,actual)=>{
             voice.RecordDiscovery(DateTime.Now,primary,actual);
@@ -151,7 +153,7 @@ public partial class Shell:Window{
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};
         if(!preview)System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=AddressChanged;
         Closed+=(_,_)=>{StopTraffic();System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;timer.Stop();launchLife?.Cancel();updates.Dispose();StopAntigravity();Log.Stop();StopTelegram();tray.Visible=false;tray.Dispose();foreach(var ic in icons.Values)ic.Dispose();icon.Dispose();engine.Dispose();};
-        var rtcTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(650)};
+        var rtcTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(300)};
         rtcTimer.Tick+=(_,_)=>PollVoice();
         Loaded+=(_,_)=>rtcTimer.Start();
         Closed+=(_,_)=>{rtcTimer.Stop();StopTrace();youtube?.Dispose();};

@@ -63,13 +63,16 @@ internal static class BrowserTraffic {
     }
 }
 
-// A failed sample is inconclusive. Two different TCP connections to the
-// same endpoint without a burst trigger a recheck, never an automatic ban.
+// Silence on an established socket can just be a paused player. Require two
+// distinct, completed TCP samples for the SAME SNI, address and profile.
+// A short burst might only be a handshake. It justifies a check, never a ban.
 internal sealed class MediaSignals {
+    internal const int Short=3;
     sealed class State {
         internal long Data,Quiet,Next;
-        internal int Port,Profile;
+        internal int Port,Profile,Ticket,Offset;
     }
+    int sequence;
     readonly System.Collections.Generic.Dictionary<VideoNode,State> samples=new();
     internal void Clear()=>samples.Clear();
     internal void Prune(Func<VideoNode,bool> keep){
@@ -79,19 +82,34 @@ internal sealed class MediaSignals {
         if(node==null||!samples.TryGetValue(node,out var state))return 0;
         return now<state.Data?2:now<state.Quiet?-2:0;
     }
+    internal int Ticket(VideoNode node)=>samples.TryGetValue(node,out var s)?s.Ticket:0;
+    internal int Offset(VideoNode node)=>samples.TryGetValue(node,out var s)?s.Offset:0;
+    internal void Advance(VideoNode node,int ticket){
+        if(ticket>0&&samples.TryGetValue(node,out var s)&&s.Ticket==ticket)s.Offset=(s.Offset+2)%31;
+    }
+    internal bool Pending(VideoNode node,int profile,int ticket,long now)=>
+        ticket>0&&samples.TryGetValue(node,out var s)&&s.Profile==profile&&s.Ticket==ticket&&now<s.Quiet;
     internal bool Add(VideoNode node,int port,bool udp,int packets,long now,int profile){
-        if(packets<0||packets<BrowserTraffic.Threshold&&(udp||packets>0))return false;
+        if(packets<0||profile is <1 or >32||port is <1024 or >65535||udp&&packets<=Short)return false;
         if(!samples.TryGetValue(node,out var s)){
-            if(samples.Count>=MediaChoice.Limit)samples.Remove(samples.MinBy(x=>Math.Max(x.Value.Next,x.Value.Data)).Key);
+            if(packets is >Short and <BrowserTraffic.Threshold)return false;
+            if(samples.Count>=MediaChoice.Limit)samples.Remove(samples.MinBy(x=>
+                Math.Max(x.Value.Quiet,Math.Max(x.Value.Next,x.Value.Data))).Key);
             samples[node]=s=new();
         }
-        if(packets>=BrowserTraffic.Threshold){
-            s.Data=now+10000;s.Quiet=s.Next=s.Port=0;
+        if(packets>Short){
+            // Even partial progress invalidates an outstanding comparison.
+            // Only a full burst establishes a positive transfer window.
+            if(packets>=BrowserTraffic.Threshold){s.Data=now+10000;s.Offset=0;}
+            s.Quiet=s.Next=s.Port=s.Ticket=0;
         }else if(now>=s.Data&&now>=s.Quiet){
-            if(now<s.Next&&s.Port!=port&&s.Profile==profile){
+            if(now<s.Next&&s.Profile==profile){
+                if(s.Port==port)return false; // a repeated event cannot extend its own window
+                s.Ticket=sequence=sequence==int.MaxValue?1:sequence+1;
                 s.Quiet=now+15000;s.Next=s.Port=0;
                 return true;
             }
+            if(s.Profile!=profile)s.Offset=0;
             s.Port=port;s.Profile=profile;s.Next=now+20000;
         }
         return false;
@@ -107,12 +125,12 @@ public partial class Shell {
     int trafficStarts;
     void StopTraffic(){
         StopDiscovery();
-        trafficStart=nextMediaRecovery=0;trafficStarts=0;signals.Clear();
+        trafficStart=0;trafficStarts=0;signals.Clear();rechecks=new();
         var cts=trafficLife;
         trafficLife=null;
         if(cts!=null){cts.Cancel();cts.Dispose();}
     }
-    void SampleTraffic(int profile,bool udp,string host,IPAddress address,int localPort){
+    void SampleTraffic(int profile,bool udp,string host,IPAddress address,int localPort,int trial=0){
         if(preview||!running||shutting||VpnHold||!engine.Alive||wire==null||pending||
             cards[1].Rule.Effective<0||trafficWorkers>=3||localPort is <1024 or >65535)return;
         var node=endpoints.Verified(host,address);
@@ -121,6 +139,7 @@ public partial class Shell {
         if(now-trafficStart>=10000){trafficStart=now;trafficStarts=0;}
         if(trafficStarts>=6||!measuring.Add((node,udp,localPort)))return;
         var source=endpoints;
+        int epoch=generation;
         trafficStarts++;
         trafficWorkers++;
         var stop=(trafficLife??=new()).Token;
@@ -131,7 +150,7 @@ public partial class Shell {
                 int packets=await Task.Factory.StartNew(()=>BrowserTraffic.Count(Engine.Root,
                     BrowserTraffic.Filter(adapter,address,localPort,udp),stop),stop,
                     TaskCreationOptions.LongRunning,TaskScheduler.Default);
-                if(stop.IsCancellationRequested||!running||shutting||VpnHold||!adapter.SameLink(wire)||
+                if(stop.IsCancellationRequested||generation!=epoch||!running||pending||shutting||VpnHold||!engine.Alive||!adapter.SameLink(wire)||
                    source!=endpoints||source.Verified(host,address)!=node||cards[1].Rule.Effective<0)return;
                 bool receiving=packets>=BrowserTraffic.Threshold;
                 if(receiving){
@@ -139,11 +158,11 @@ public partial class Shell {
                     if(wire?.Video!=node)nextVideo=default;
                 }
                 Log.Add(ActionKind.BrowserPackets,Area.YouTube,receiving?Outcome.Receiving:Outcome.Unverified,
-                    profile,udp?1:0,packets);
+                    profile,udp?1:0,packets,e:trial);
                 if(signals.Add(node,localPort,udp,packets,Environment.TickCount64,profile)){
                     source.Observe(host,address);
                     nextVideo=default;
-                    _=RecheckMedia(node,profile-1,adapter,source,stop);
+                    if(cards[1].Rule.Mode==0)_=RecheckMedia(node,profile-1,adapter,source,stop,packets);
                 }
                 if(cards[1].Rule.Mode==0){
                     if(receiving&&udp){mediaChoice.QuicWorks(node,Ranking.Now);Apply();}
@@ -151,7 +170,7 @@ public partial class Shell {
                     else if(udp&&packets==0&&mediaChoice.EmptyQuic(node,Ranking.Now))Apply();
                 }
             }catch(OperationCanceledException){}
-            catch{if(!stop.IsCancellationRequested)Log.Add(ActionKind.BrowserPackets,Area.YouTube,Outcome.Unverified,profile,udp?1:0,-1);}
+            catch{if(!stop.IsCancellationRequested)Log.Add(ActionKind.BrowserPackets,Area.YouTube,Outcome.Unverified,profile,udp?1:0,-1,e:trial);}
             finally{trafficWorkers--;measuring.Remove((node,udp,localPort));}
         }
     }

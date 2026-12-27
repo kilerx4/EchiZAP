@@ -2,6 +2,17 @@
 
 **avgrain** · [Русская инструкция](README.ru.md) · [English guide](README.md)
 
+## 2.8.4 · Windows
+
+[Windows x64 EXE](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.4/EchiZAP.exe) · [Изменения и ограничения · Changes and limitations](releases/v2.8.4.md) · [Проверки · Tests](TESTS.md)
+
+* **YouTube** сравнивает два запасных профиля после повторных коротких передач с одного сервера. Новые данные отменяют сравнение. Для повторного сбоя есть следующая пара.
+* **Discord** учитывает подтверждённые повторы UDP при смене каналов. Прерванная попытка не ухудшает рейтинг. Стрим учитывается отдельно.
+* **Журнал** сохраняет до 1 МиБ за час, отдаёт приоритет событиям звонка и показывает причины потери записей. В ZIP можно сопоставить выбор временного профиля с передачей данных.
+* **Обновление** доступно через встроенную проверку обновлений EchiZAP.
+
+YouTube Auto now tests two alternatives after repeated short transfers to the same server. Progress cancels the comparison. Discord can prepare another UDP profile after a confirmed sequence of retries without penalizing a cancelled join. The support ZIP separates RTC attempts and media trials and reports missing records. Windows users can upgrade in the app.
+
 ## 2.8.3 · Windows · предварительный выпуск / preview
 
 [Windows x64 EXE](https://github.com/kilerx4/EchiZAP/releases/download/v2.8.3/EchiZAP.exe) · [Изменения и ограничения · Changes and limitations](releases/v2.8.3.md)

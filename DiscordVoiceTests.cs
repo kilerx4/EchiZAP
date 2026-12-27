@@ -258,5 +258,222 @@ internal static class DiscordVoiceTests {
         stale.ConsumeRtc(Call+Fail,at.AddSeconds(6));
         stale.Inspect(at.AddSeconds(6.2));
         check(!stale.Applied(4)&&!stale.Applied(0),"RTC invalid or stale receipt cannot trigger a rotation");
+        Attempts(check,at);
+    }
+
+    static void Attempts(Action<bool,string> check,DateTime at){
+        const string cancel="RTC_CONNECTING => RTC_DISCONNECTED";
+        const string echo="(udp_socket.cpp:696): Sending echo";
+        const string success="(udp_socket.cpp:447): ConnectionAttemptFinished: succeeded";
+        const string stats="[default] Transport stats for user: 1, rtt: 30 [ms]";
+        const string other="[RTCConnection(3, default)] RTC connection state: ";
+        static string Socket(int port)=>$"(udp_socket.cpp:116): TryConnect: 104.29.149.33:{port} with ssrc: 1";
+        static void Start(Voice v,DateTime t,int port=50002){
+            v.ConsumeMain(Call+Begin,t);
+            v.ConsumeRtc(Call+Begin,t.AddMilliseconds(1));
+            v.ConsumeRtc(Socket(port),t.AddMilliseconds(4));
+            v.ConsumeRtc(echo,t.AddMilliseconds(5));
+        }
+        static void Sends(Voice v,DateTime t,int first,int second,int last){
+            v.RecordDiscovery(t.AddMilliseconds(8),first,first);
+            v.ConsumeRtc(echo,t.AddMilliseconds(1015));
+            v.RecordDiscovery(t.AddMilliseconds(1020),first,second);
+            v.ConsumeRtc(echo,t.AddMilliseconds(3025));
+            v.RecordDiscovery(t.AddMilliseconds(3030),first,last);
+        }
+        static void Cancel(Voice v,DateTime t,int pollDelay=180){
+            v.ConsumeMain(Call+cancel,t);
+            v.ConsumeRtc(Call+cancel,t.AddMilliseconds(1));
+            v.ConsumeMain(Call+"RTC_DISCONNECTED => DISCONNECTED",t.AddMilliseconds(2));
+            v.ConsumeMain(Call+"DISCONNECTED => CONNECTING",t.AddMilliseconds(3));
+            v.ConsumeMain(Call+"CONNECTING => RTC_DISCONNECTED",t.AddMilliseconds(4));
+            v.ConsumeMain(Call+"RTC_DISCONNECTED => DISCONNECTED",t.AddMilliseconds(5));
+            v.Inspect(t.AddMilliseconds(pollDelay));
+        }
+        // Replay two long interrupted joins, a short working one, NO_ROUTE,
+        // then a quick exit. The callback timings and plans are synthetic.
+        var sequence=new Voice();
+        var rank=new Ranking();
+        Start(sequence,at);
+        Sends(sequence,at,6,3,9);
+        Cancel(sequence,at.AddMilliseconds(4473));
+        var first=sequence.TakeAttempt(5,true);
+        check(first is {End:Voice.AttemptEnd.Cancelled,Duration:4473,Echoes:3,Receipts:3,Primary:6,Actual:9,TryBackup:true}&&
+            !sequence.VoiceBad&&!sequence.NoRoute&&sequence.FailedMask==(32|4|256),
+            "RTC interrupted after 4473 ms can try a new plan without declaring NO_ROUTE");
+        check(sequence.TakeAttempt(5,true)==null,"RTC duplicate terminal transitions generate one decision and log row");
+        int next=Shell.NextVoice(rank,5,sequence.FailedMask);
+        check(next==6&&rank.Samples.Count==0,"RTC cancelled join excludes tried plans without adding a negative score");
+        sequence.Switched();
+        var b=at.AddMilliseconds(5222);
+        Start(sequence,b,19301);
+        Sends(sequence,b,7,5,2);
+        Cancel(sequence,b.AddMilliseconds(4112));
+        check(sequence.TakeAttempt(next,true) is {Duration:4112,TryBackup:true}&&sequence.FailedMask==(64|16|2),
+            "RTC second cancelled join uses only this server's retries");
+        int next2=Shell.NextVoice(rank,next,sequence.FailedMask);
+        check(next2==7,"RTC second interruption advances to an untried plan");
+        sequence.Switched();
+        var c=b.AddMilliseconds(4626);
+        Start(sequence,c,50006);
+        sequence.RecordDiscovery(c.AddMilliseconds(8),8,8);
+        sequence.ConsumeRtc(success,c.AddMilliseconds(36));
+        sequence.ConsumeMain(Call+Success,c.AddMilliseconds(57));
+        sequence.Inspect(c.AddMilliseconds(165));
+        check(sequence.TakeAttempt(next2,true)==null,"RTC fast success waits for a real transport measurement");
+        sequence.ConsumeRtc(stats,c.AddMilliseconds(749));
+        sequence.Inspect(c.AddMilliseconds(900));
+        check(sequence.TakeAttempt(next2,true) is {End:Voice.AttemptEnd.Connected,Duration:57,TransportRtt:30,Actual:8,TryBackup:false}&&
+            !sequence.Heard&&!sequence.TakeRtt()&&sequence.TakeAttempt(next2,true)==null,
+            "RTC 57 ms connected + native success credits RTT once without claiming speech");
+        sequence.ConsumeRtc(stats,c.AddMilliseconds(10750));
+        sequence.Inspect(c.AddMilliseconds(10800));
+        check(sequence.TakeRtt()&&!sequence.TakeRtt(),"RTC a fresh transport row can be scored once again");
+        sequence.ConsumeMain(Call+"RTC_CONNECTED => RTC_DISCONNECTED",c.AddMilliseconds(15865));
+        sequence.Inspect(c.AddSeconds(16));
+        check(sequence.TakeAttempt(next2,true)==null,"RTC leaving an established channel is not a cancelled join");
+        var d=c.AddMilliseconds(16662);
+        Start(sequence,d,19306);
+        Sends(sequence,d,8,4,1);
+        sequence.ConsumeRtc("(udp_socket.cpp:447): ConnectionAttemptFinished: failed",d.AddMilliseconds(6022));
+        sequence.ConsumeMain(Call+Fail,d.AddMilliseconds(6023));
+        sequence.Inspect(d.AddMilliseconds(6140));
+        check(sequence.TakeAttempt(next2,true) is {End:Voice.AttemptEnd.NoReply,Duration:6023,TryBackup:false}&&
+            sequence.RetryRoute&&sequence.Applied(next2),"RTC NO_ROUTE stays distinct from a cancelled join");
+        sequence.Switched();
+        sequence.ConsumeMain(Call+"NO_ROUTE => RTC_DISCONNECTED",d.AddMilliseconds(8872));
+        var e=d.AddMilliseconds(9002);
+        Start(sequence,e,19306);
+        sequence.RecordDiscovery(e.AddMilliseconds(8),9,9);
+        Cancel(sequence,e.AddMilliseconds(791));
+        check(sequence.TakeAttempt(8,true) is {End:Voice.AttemptEnd.Cancelled,Duration:791,TryBackup:false}&&
+            !sequence.RetryRoute,"RTC 791 ms exit does not reuse the previous NO_ROUTE or switch");
+
+        Voice Repeated(){
+            var v=new Voice();
+            Start(v,at);
+            Sends(v,at,6,3,9);
+            return v;
+        }
+        var stop=at.AddMilliseconds(4112);
+        bool everyTick=true;
+        // All timer offsets after the final 5 ms of duplicate state messages.
+        // The next RTC_CONNECTING arrived only 514 ms after the shorter exit.
+        for(int delay=5;delay<305;delay++){
+            var timer=Repeated();
+            Cancel(timer,stop,delay);
+            var decision=timer.TakeAttempt(5,true);
+            if(decision==null&&delay+300<514){
+                timer.Inspect(stop.AddMilliseconds(delay+300));
+                decision=timer.TakeAttempt(5,true);
+            }
+            everyTick&=decision is {TryBackup:true}&&timer.TakeAttempt(5,true)==null;
+        }
+        check(everyTick,"RTC every 300 ms timer offset can switch once before the next 514 ms join");
+        var manual=Repeated();
+        Cancel(manual,stop);
+        check(manual.TakeAttempt(5,false) is {TryBackup:false}&&manual.FailedMask==0&&manual.TakeAttempt(5,true)==null,
+            "RTC manual choice cannot rotate now or later when Auto is restored");
+        var noRouteManual=Repeated();
+        noRouteManual.ConsumeMain(Call+Fail,at.AddSeconds(6));
+        noRouteManual.Inspect(at.AddSeconds(6.1));
+        noRouteManual.TakeAttempt(5,false);
+        noRouteManual.Inspect(at.AddSeconds(6.6));
+        check(!noRouteManual.RetryRoute&&!noRouteManual.Applied(5),"RTC a manual NO_ROUTE does not rotate on return to Auto");
+        var wrong=Repeated();
+        Cancel(wrong,stop);
+        check(wrong.TakeAttempt(6,true) is {TryBackup:false},"RTC callbacks for another initial profile cannot rotate");
+        var mixed=Repeated();
+        mixed.RecordDiscovery(at.AddMilliseconds(3050),7,2);
+        Cancel(mixed,stop);
+        check(mixed.TakeAttempt(5,true) is {TryBackup:false,Primary:0},"RTC mixed engine profiles stay unconfirmed");
+        var noReceipt=new Voice();
+        Start(noReceipt,at);
+        noReceipt.ConsumeRtc(echo,at.AddMilliseconds(1015));
+        noReceipt.ConsumeRtc(echo,at.AddMilliseconds(3025));
+        Cancel(noReceipt,stop);
+        check(noReceipt.TakeAttempt(5,true) is {TryBackup:false,Echoes:3,Receipts:0},"RTC echoes alone cannot switch");
+        var duplicated=new Voice();
+        Start(duplicated,at);
+        for(int i=6;i<10;i++){
+            duplicated.ConsumeRtc(echo,at.AddMilliseconds(i));
+            duplicated.RecordDiscovery(at.AddMilliseconds(i),6,6);
+        }
+        Cancel(duplicated,stop);
+        check(duplicated.TakeAttempt(5,true) is {TryBackup:false,Echoes:1},"RTC duplicate native sends do not make retries");
+        var duplicateReceipt=Repeated();
+        duplicateReceipt.RecordDiscovery(at.AddMilliseconds(3031),6,9);
+        Cancel(duplicateReceipt,stop);
+        check(duplicateReceipt.TakeAttempt(5,true) is {TryBackup:false},"RTC multiple receipts for one send are ambiguous");
+        var single=new Voice();
+        Start(single,at);
+        Sends(single,at,6,6,6);
+        Cancel(single,stop);
+        check(single.TakeAttempt(5,true) is {TryBackup:false},"RTC a single fixed plan is not a verified automatic retry sequence");
+        var late=new Voice();
+        Start(late,at);
+        late.RecordDiscovery(at.AddMilliseconds(10),6,6);
+        late.ConsumeRtc(echo,at.AddMilliseconds(1015));
+        late.RecordDiscovery(at.AddMilliseconds(1020),6,3);
+        late.ConsumeRtc(echo,at.AddMilliseconds(3025));
+        late.RecordDiscovery(at.AddMilliseconds(4000),6,9);
+        Cancel(late,stop);
+        check(late.TakeAttempt(5,true) is {TryBackup:false},"RTC unrelated late receipt cannot confirm the last echo");
+        var native=Repeated();
+        native.ConsumeRtc(success,at.AddMilliseconds(3060));
+        Cancel(native,stop);
+        check(native.TakeAttempt(5,true) is {TryBackup:false},"RTC native success vetoes a subsequent cancelled join");
+        var reply=Repeated();
+        Cancel(reply,stop);
+        check(reply.TakeAttempt(5,true,at.AddMilliseconds(4)) is {TryBackup:false},
+            "RTC observed UDP reply vetoes provisional rotation without a native completion");
+        var partial=new Voice();
+        Start(partial,at);
+        partial.ConsumeRtc(echo,at.AddMilliseconds(1015));
+        partial.RecordDiscovery(at.AddMilliseconds(1020),6,6);
+        partial.ConsumeRtc(echo,at.AddMilliseconds(3025));
+        partial.RecordDiscovery(at.AddMilliseconds(3030),6,3);
+        Cancel(partial,stop);
+        check(partial.TakeAttempt(5,true,at.AddSeconds(-1)) is {TryBackup:true,Receipts:2}&&partial.FailedMask==(32|4),
+            "RTC two timed retries suffice when an earlier socket replied and the first send was missed");
+        var parallel=Repeated();
+        parallel.ConsumeRtc(Socket(50006),at.AddMilliseconds(3100));
+        Cancel(parallel,stop);
+        check(parallel.TakeAttempt(5,true) is {TryBackup:false},"RTC unidentified parallel UDP attempts cannot rotate");
+        var crossed=Repeated();
+        crossed.ConsumeRtc(Socket(50006),at.AddMilliseconds(3100));
+        crossed.ConsumeRtc(success,at.AddMilliseconds(3120));
+        crossed.ConsumeMain(Call+Success,at.AddMilliseconds(3160));
+        crossed.ConsumeRtc(stats,at.AddMilliseconds(3800));
+        crossed.Inspect(at.AddSeconds(4));
+        check(crossed.Live&&crossed.ConnectedProfile==null&&crossed.TakeAttempt(5,true) is {TransportRtt:0},
+            "RTC unrelated simultaneous native sockets cannot establish a winning voice profile");
+        var stream=Repeated();
+        stream.ConsumeMain(Stream+Begin,at.AddMilliseconds(3060));
+        stream.ConsumeMain(Stream+Success,at.AddMilliseconds(3100));
+        Cancel(stream,stop);
+        check(stream.TakeAttempt(5,true) is {TryBackup:false},"RTC concurrent stream prevents provisional voice rotation");
+        var replaced=Repeated();
+        Cancel(replaced,stop);
+        replaced.ConsumeMain(other+Begin,stop.AddMilliseconds(40));
+        replaced.ConsumeMain(Call+cancel,stop.AddMilliseconds(60));
+        replaced.Inspect(stop.AddMilliseconds(220));
+        check(replaced.TakeAttempt(5,true)==null&&!replaced.NoRoute,"RTC a new join supersedes the earlier cancelled attempt");
+        var paused=Repeated();
+        paused.ResetDiscovery(stop.AddMilliseconds(-10));
+        Cancel(paused,stop);
+        check(paused.TakeAttempt(5,true)==null,"RTC VPN pause clears attempts and receipts before delayed disconnect");
+        var stale=Repeated();
+        Cancel(stale,stop);
+        stale.Inspect(stop.AddSeconds(5));
+        check(stale.TakeAttempt(5,true)==null,"RTC re-reading old log data never starts a provisional switch");
+        var unverified=new Voice();
+        Start(unverified,at);
+        unverified.RecordDiscovery(at.AddMilliseconds(12),6,6);
+        unverified.ConsumeMain(Call+Success,at.AddMilliseconds(57));
+        unverified.ConsumeRtc(stats,at.AddMilliseconds(650));
+        unverified.Inspect(at.AddMilliseconds(800));
+        check(unverified.TakeAttempt(5,true) is {TransportRtt:0,TryBackup:false},
+            "RTC fast transport score requires native success even with a positive RTT");
     }
 }
